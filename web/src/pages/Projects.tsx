@@ -1,4 +1,4 @@
-import { useState, type ClipboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { Meter } from '../charts';
 import { api, day, money, toCents, useApi } from '../lib';
 import { Card, Confirm, Dialog, Field, Form, LoadError } from '../ui';
@@ -58,6 +58,36 @@ export function ProjectDialog({ project: p, close, saved }: { project?: any; clo
     e.preventDefault();
     setLines([...lines.slice(0, i), ...(blank(lines[i]) ? [] : [lines[i]]), ...rows, ...lines.slice(i + 1)]);
   };
+  // The line being dragged. Rows keep their place in the page and only their contents move, so the handle that was grabbed stays under the pointer's control.
+  const body = useRef<HTMLTableSectionElement>(null), held = useRef<number | null>(null), y = useRef(0), [dragged, setDragged] = useState<number | null>(null);
+  const move = (from: number, to: number) => setLines((ls) => { const out = [...ls]; out.splice(to, 0, ...out.splice(from, 1)); return out; });
+  const focusHandle = (i: number) => body.current!.rows[i].querySelector<HTMLElement>('.grip')!.focus();
+  const grab = (i: number) => (e: PointerEvent) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = i; y.current = e.clientY; setDragged(i); };
+  const place = () => {
+    const from = held.current;
+    if (from === null) return;
+    const rows = [...body.current!.rows], at = rows.findIndex((row) => y.current < row.getBoundingClientRect().bottom), to = at < 0 ? rows.length - 1 : at;
+    if (to !== from) { move(from, to); held.current = to; setDragged(to); }
+  };
+  const drag = (e: PointerEvent) => { y.current = e.clientY; place(); };
+  // Held near the top or bottom, the dialog scrolls, to reach lines that are out of view.
+  const holding = dragged !== null;
+  useEffect(() => {
+    if (!holding) return;
+    const box = body.current!.closest('dialog')!, timer = setInterval(() => {
+      const { top, bottom } = box.getBoundingClientRect(), was = box.scrollTop;
+      box.scrollTop += y.current < top + 50 ? -10 : y.current > bottom - 50 ? 10 : 0;
+      if (box.scrollTop !== was) place();
+    }, 20);
+    return () => clearInterval(timer);
+  }, [holding]);
+  const drop = () => { if (held.current === null) return; focusHandle(held.current); held.current = null; setDragged(null); };
+  const arrow = (i: number) => (e: KeyboardEvent) => {
+    const to = i + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
+    if (to === i) return;
+    e.preventDefault();
+    if (held.current === null && to >= 0 && to < lines.length) { move(i, to); focusHandle(to); }
+  };
   const save = async () => {
     const items = lines.filter((l) => !blank(l)).map((l) => {
       const cents = toCents(l.cost);
@@ -75,11 +105,12 @@ export function ProjectDialog({ project: p, close, saved }: { project?: any; clo
       <Form submit="Save project" onSubmit={save} danger={p && <Confirm label="Delete" sure={p.eventId ? 'Delete, and its event' : 'Really delete'} onConfirm={async () => { await api(`/cash/projects/${p.id}`, 'DELETE'); saved(); }} />}>
         <Field label="Project"><input autoFocus required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         {lines.length > 0 ? <>
-          <table className="edit lines"><thead><tr><th>What</th><th>Cost</th><th>Done</th><th /></tr></thead><tbody>{lines.map((l, i) => (
-            <tr key={i}><td><input aria-label={`Line ${i + 1}`} maxLength={200} value={l.name} onPaste={paste(i)} onChange={(e) => ch(i, { name: e.target.value })} /></td><td><input aria-label={`Cost of ${l.name || `line ${i + 1}`}`} inputMode="decimal" value={l.cost} onChange={(e) => ch(i, { cost: e.target.value })} /></td>
-              <td><input type="checkbox" aria-label={`${l.name || `Line ${i + 1}`} is done`} checked={l.done} onChange={(e) => ch(i, { done: e.target.checked })} /></td><td><button type="button" className="icon" aria-label={`Remove ${l.name || `line ${i + 1}`}`} onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></td></tr>))}</tbody></table>
+          <table className="edit lines"><thead><tr><th>What</th><th>Cost</th><th>Done</th><th /><th /></tr></thead><tbody ref={body}>{lines.map((l, i) => (
+            <tr key={i} className={dragged === i ? 'dragged' : ''}><td><input aria-label={`Line ${i + 1}`} maxLength={200} value={l.name} onPaste={paste(i)} onChange={(e) => ch(i, { name: e.target.value })} /></td><td><input aria-label={`Cost of ${l.name || `line ${i + 1}`}`} inputMode="decimal" value={l.cost} onChange={(e) => ch(i, { cost: e.target.value })} /></td>
+              <td><input type="checkbox" aria-label={`${l.name || `Line ${i + 1}`} is done`} checked={l.done} onChange={(e) => ch(i, { done: e.target.checked })} /></td>
+              <td><button type="button" className="icon grip" title="Drag to reorder" aria-label={`Move ${l.name || 'line'}, ${i + 1} of ${lines.length}. Use the up and down arrow keys.`} disabled={lines.length < 2} onPointerDown={grab(i)} onPointerMove={drag} onLostPointerCapture={drop} onKeyDown={arrow(i)}>≡</button></td><td><button type="button" className="icon" aria-label={`Remove ${l.name || `line ${i + 1}`}`} onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></td></tr>))}</tbody></table>
           <div className="row"><button type="button" onClick={() => setLines([...lines, EMPTY])}>Add a line</button><span className="total">Total <b>{money(total)}</b></span></div>
-          <p className="muted small">To bring in rows from a spreadsheet, copy them there and paste into an empty line. For a discount, start the cost with a minus.</p>
+          <p className="muted small">To bring in rows from a spreadsheet, copy them there and paste into an empty line. For a discount, start the cost with a minus. To change the order, drag a line by its ≡ handle.</p>
         </> : <><Field label="Cost"><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></Field><button type="button" onClick={() => setLines([EMPTY])}>Break it down</button></>}
         <label className="check whole"><input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />The whole project is done</label>
       </Form>

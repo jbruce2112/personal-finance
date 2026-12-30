@@ -20,6 +20,8 @@ describe('projects', () => {
   it('cost what their lines add up to', async () => {
     const { id } = (await call('POST', '/api/cash/projects', deck)).body;
     expect((await list())[0]).toMatchObject({ cents: 340000, done: false, items: [{ name: 'Boards', done: false }, { name: 'Labor', done: true }, { cents: -10000 }] });
+    await call('PUT', `/api/cash/projects/${id}`, { ...deck, done: false, items: [deck.items[2], deck.items[0], deck.items[1]] });
+    expect((await list())[0].items.map((i: any) => i.name)).toEqual(['Discount', 'Boards', 'Labor']);
     // Without lines in the request, the breakdown stays and still decides the cost.
     await call('PUT', `/api/cash/projects/${id}`, { name: 'Deck', cents: 5, done: false });
     expect((await list())[0]).toMatchObject({ name: 'Deck', cents: 340000 });
