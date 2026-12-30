@@ -104,7 +104,7 @@ Changes show straight away and are kept only when you save. **Save to a file** w
 
 - **Lowest point.** The top of the page shows the lowest balance in the year (for this year, the lowest still ahead) and warns when it falls below your cushion.
 - **Same day.** Money in counts first, then loan payments, then money out.
-- **Stock vests** use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
+- **Stock vests** follow stock splits, and use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
 - **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was.
 - **Milestones** lists projects and costs. A project's event always uses its cost from the list.
@@ -118,7 +118,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 **Projects** breaks a bigger job, such as a new deck, into lines with a cost each. The project costs what its lines add up to, and every place that uses it follows: its event and savings target in the cash plan, and one-time amounts in plans.
 
-- **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out.
+- **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out. Drag a line by its handle, or use the arrow keys on it, to change the order.
 - **Without lines**, a project has a single cost you type in.
 - **Deleting a project** removes its event from the cash plan. Savings targets and plans keep its last name and cost.
 - **Files.** A cash plan file holds the projects and their lines. A plan file names the project, and finds it again by name.

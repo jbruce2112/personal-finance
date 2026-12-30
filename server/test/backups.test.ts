@@ -57,7 +57,7 @@ describe('copy before an upgrade', () => {
     open(b).close();
     const [c] = b.list();
     expect(c).toMatchObject({ kind: 'upgrade', name: `before-upgrade-${today()}-v2.db` });
-    expect([version(join(folder, c.name)), version(file)]).toEqual([2, 5]);
+    expect([version(join(folder, c.name)), version(file)]).toEqual([2, 6]);
     open(b).close();
     openDb(join(dir, 'new.db'), () => { throw new Error('a new database has nothing to save'); }).close();
     expect(b.list()).toHaveLength(1);

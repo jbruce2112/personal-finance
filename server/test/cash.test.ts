@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { addMonths, runCash, type CashEvent, type CashInput, type CashSettings } from '../src/cash.js';
@@ -149,5 +152,37 @@ describe('the cash plan pages', () => {
     expect(await years()).toEqual([y]);
     expect((await call('GET', '/api/cash')).body.events).toHaveLength(1);
     expect((await call('DELETE', `/api/cash/years/${y}`)).code).toBe(409);
+  });
+  it('multiplies vests by a split after they were entered, once', async () => {
+    const day = (n: number) => new Date(Date.parse(today()) + n * 864e5).toISOString().slice(0, 10);
+    await call('PUT', '/api/cash/settings', { start: { date: `${y - 1}-01-01`, cents: 0 } });
+    for (const date of [`${y - 1}-02-01`, `${next}-02-01`]) await call('POST', '/api/cash/events', { date, kind: 'vest', symbol: 'ACME', shares: 10, keep: 1 });
+    db.prepare("UPDATE cash_events SET as_of = ?").run(day(-3));
+    db.prepare("INSERT INTO splits VALUES ('S:ACME', ?, 3)").run(day(-1));
+    const vests = async () => (await call('GET', '/api/cash')).body.events.map((e: any) => [e.date, e.shares]);
+    expect(await vests()).toEqual([[`${y - 1}-02-01`, 10], [`${next}-02-01`, 30]]);
+    const [, e] = (await call('GET', '/api/cash')).body.events;
+    expect(e).not.toHaveProperty('as_of');
+    // Saved again as shown, and copied to another year, it's still 30.
+    await call('PUT', `/api/cash/events/${e.id}`, { date: e.date, kind: 'vest', symbol: 'ACME', shares: e.shares, keep: 1 });
+    await call('POST', '/api/cash/years', { year: next + 1 });
+    expect((await vests()).slice(1)).toEqual([[`${next}-02-01`, 30], [`${next + 1}-02-01`, 30]]);
+  });
+  it('multiplies a past vest copied to a later year by a split in between', async () => {
+    await call('PUT', '/api/cash/settings', { start: { date: `${y - 1}-01-01`, cents: 0 } });
+    await call('POST', '/api/cash/events', { date: `${y - 1}-02-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 1 });
+    db.prepare("INSERT INTO splits VALUES ('S:ACME', ?, 3)").run(`${y - 1}-06-01`);
+    await call('POST', '/api/cash/years', { year: y });
+    const events = (await call('GET', '/api/cash')).body.events;
+    expect(events.map((e: any) => e.shares)).toEqual([10, 30]);
+  });
+  it('upgrades a plan without changing its shares', () => {
+    const f = join(mkdtempSync(join(tmpdir(), 'pf-')), 'a.db');
+    let old = openDb(f);
+    old.exec("ALTER TABLE cash_events DROP COLUMN as_of; PRAGMA user_version = 5; INSERT INTO cash_events (date, kind, name, key, shares, keep) VALUES ('2030-01-01', 'vest', 'RSU', 'S:ACME', 10, 0.5); INSERT INTO splits VALUES ('S:ACME', '2020-01-01', 2)");
+    old.close();
+    old = openDb(f);
+    expect(old.prepare('SELECT shares, as_of FROM cash_events').get()).toEqual({ shares: 10, as_of: today() });
+    old.close();
   });
 });
