@@ -118,7 +118,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 **Projects** breaks a bigger job, such as a new deck, into lines with a cost each. The project costs what its lines add up to, and every place that uses it follows: its event and savings target in the cash plan, and one-time amounts in plans.
 
-- **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out.
+- **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out. Drag a line by its handle, or use the arrow keys on it, to change the order.
 - **Without lines**, a project has a single cost you type in.
 - **Deleting a project** removes its event from the cash plan. Savings targets and plans keep its last name and cost.
 - **Files.** A cash plan file holds the projects and their lines. A plan file names the project, and finds it again by name.
