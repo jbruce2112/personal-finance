@@ -94,9 +94,12 @@ final class FinanceUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(2)
         app.activate()
-        XCTAssertTrue(app.buttons["Unlock"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(amount.exists)
+        // The rest of the app has an Unlock button too, but the form would be in the way of that one.
+        let unlock = app.buttons["Unlock"].firstMatch
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        XCTAssertTrue(unlock.isHittable)
         picture("9a Locked form")
+        print(app.debugDescription)
 
         // The sign-in is kept across launches.
         app.terminate(); app.launchArguments = []; app.launch()

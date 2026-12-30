@@ -120,7 +120,8 @@ private struct Lockable: ViewModifier {
     func body(content: Content) -> some View {
         let covered = lock.isLocked || (lock.isOn && phase != .active)
         ZStack {
-            content.accessibilityHidden(covered)
+            // Turning it off also puts the keyboard away.
+            content.accessibilityHidden(covered).disabled(lock.isLocked)
             if covered { LockView() }
         }
     }
