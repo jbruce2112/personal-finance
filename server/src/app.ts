@@ -212,11 +212,13 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   app.get('/api/holdings', async () => {
     const now = today(), v = new Valuer(db), out = new Map<string, any>();
     const secs = new Map((db.prepare('SELECT * FROM securities').all() as Security[]).map((s) => [s.key, s]));
+    const accounts: { id: number; name: string; cents: number }[] = [];
     let other = 0;
     for (const l of v.accounts) {
       if (!isInvestment(l.account.kind)) continue;
-      const cur = v.positions(l, now);
-      if (!cur) { other += v.value(l, now) ?? 0; continue; }
+      const cur = v.positions(l, now), cents = v.value(l, now);
+      if (cents !== null) accounts.push({ id: l.account.id, name: l.account.name, cents });
+      if (!cur) { other += cents ?? 0; continue; }
       for (const p of cur.rows) {
         const c = v.positionCents(p, now), pr = v.price(p.key, now), s = secs.get(p.key);
         const h = out.get(p.key) ?? {
@@ -233,7 +235,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
       }
     }
     return {
-      holdings: [...out.values()].sort((a, b) => b.cents - a.cents), unlistedCents: other,
+      holdings: [...out.values()].sort((a, b) => b.cents - a.cents), unlistedCents: other, accounts: accounts.sort((a, b) => b.cents - a.cents),
       quotes: { enabled: getSetting(db, 'quotes', false), last: getSetting<RefreshResult | null>(db, 'lastRefresh', null) },
     };
   });

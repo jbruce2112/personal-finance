@@ -30,18 +30,7 @@ struct CashPage: Decodable {
         }
     }
     struct Low: Decodable, Equatable { let date: String; let cents: Int; let name: String }
-    struct Under: Decodable {
-        let count: Int
-        let first: String
-        /// Already below the cushion, before anything else happens. An older server leaves it out.
-        let today: Bool?
-
-        func note(cushion: Int) -> String {
-            func events(_ n: Int) -> String { "\(n) \(n == 1 ? "event" : "events")" }
-            guard today == true else { return "Below your \(Money.whole(cushion)) cushion after \(events(count)), first on \(Day.label(first))." }
-            return "Below your \(Money.whole(cushion)) cushion today\(count > 1 ? ", and after \(events(count - 1)) still to come" : "")."
-        }
-    }
+    struct Under: Decodable { let count: Int; let first: String }
     struct Target: Decodable { let name: String; let cents: Int }
     struct Year: Decodable, Identifiable {
         let year: Int

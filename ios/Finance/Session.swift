@@ -108,11 +108,6 @@ final class Lock {
     private(set) var isLocked = UserDefaults.standard.bool(forKey: "lock")
     private var asking = false
 
-    #if DEBUG
-    /// The simulator has no passcode to unlock with, so the screen test starts past the lock.
-    init() { if ProcessInfo.processInfo.arguments.contains("-startUnlocked") { isLocked = false } }
-    #endif
-
     func lock() { if isOn { isLocked = true } }
     func unlock() async { if await ask("Unlock your finances") { isLocked = false } }
     /// Asks first, so the lock can't be turned on where it wouldn't open again, or off by someone else.
