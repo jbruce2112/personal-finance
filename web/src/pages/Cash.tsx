@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { CashChart, YearsChart } from '../charts';
 import { api, day, money, pct, price, qty, signed, toCents, todayIso, useApi } from '../lib';
 import { Card, Confirm, Dialog, Field, Form, LoadError, Notice } from '../ui';
@@ -59,7 +59,10 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
   const [pick, setPick] = useState<number | 'all'>(busy?.year ?? last), [open, setOpen] = useState<Open>(null), [err, setErr] = useState('');
   const shown = what ?? data, y = pick === 'all' ? null : shown.years.find((q: any) => q.year === pick) ?? shown.years.at(-1), year = y?.year;
   const close = () => setOpen(null), saved = () => { close(); reload(); };
-  const addYear = () => api('/cash/years', 'POST').then((r) => { setErr(''); reload(); setPick(r.year); }, (e) => setErr(e.message));
+  // A double click asks for one year, not two.
+  const addYear = (e: MouseEvent) => { if (e.detail > 1) return; api('/cash/years', 'POST', { year: last + 1 }).then((r) => { setErr(''); reload(); setPick(r.year); }, (x) => setErr(x.message)); };
+  const count = data.events.filter((x: any) => +x.date.slice(0, 4) === last).length;
+  const dropYear = async () => { await api(`/cash/years/${last}`, 'DELETE'); setErr(''); setPick(last - 1); reload(); };
   const vest = data.stocks.map((s: any) => s.symbol).join(' and ');
   const buttons = (
     <div className="row what"><span id="what-if">What if {vest} is</span><div className="seg" role="group" aria-labelledby="what-if">
@@ -76,7 +79,7 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
       </Card>
       {y ? <><Events y={y} data={data} setOpen={setOpen} /><Checks y={y} checks={data.checks.filter((c: any) => +c.date.slice(0, 4) === year)} data={data} reload={reload} setOpen={setOpen} /></> : <YearTable r={shown} loan={data.settings.loan} pick={setPick} />}
       <Projects data={data} setOpen={setOpen} />
-      <div className="row"><button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button><button onClick={() => setOpen({ is: 'settings' })}>Settings</button><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} /></div>
+      <div className="row"><button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button><button onClick={() => setOpen({ is: 'settings' })}>Settings</button><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} />{year === last && last > first && last > thisYear && <Confirm label={`Remove ${last}`} sure={count ? `Remove ${last} and its ${count} ${count === 1 ? 'event' : 'events'}` : `Really remove ${last}`} onConfirm={dropYear} />}</div>
       {open?.is === 'event' && <EventDialog data={data} year={year ?? thisYear} event={open.event} fill={open.fill} close={close} saved={saved} />}
       {open?.is === 'loan' && <LoanDialog loan={data.settings.loan} close={close} saved={saved} />}
       {open?.is === 'project' && <ProjectDialog project={open.project} close={close} saved={saved} />}
@@ -88,6 +91,8 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
 
 const lowOf = (y: any) => y.ahead ?? y.low;
 const after = (p: any) => (p.name === 'Initial' ? `${short(p.date)}, at the start` : p.name ? `${short(p.date)}, after ${p.name}` : 'today');
+const events = (n: number) => `${n} ${n === 1 ? 'event' : 'events'}`;
+const underNote = (u: any, cushion: number) => (u.today ? `Below your ${money(cushion)} cushion today${u.count > 1 ? `, and after ${events(u.count - 1)} still to come` : ''}.` : `Below your ${money(cushion)} cushion after ${events(u.count)}, first on ${short(u.first)}.`);
 const gap = (y: any) => { const left = y.target.cents - y.end; return left > 0 ? `${y.target.name} costs ${money(y.target.cents)}, which is ${money(left)} more than ${y.year} ends with.` : `${y.year} ends with enough for ${y.target.name}, with ${money(-left)} to spare.`; };
 
 function YearTop({ y, base, data }: any) {
@@ -97,7 +102,7 @@ function YearTop({ y, base, data }: any) {
       <div className="hero"><div><span className="muted">{y.ahead ? `Lowest point left in ${y.year}` : `Lowest point in ${y.year}`}</span><h1 className={low.cents < cushion ? 'bad-text' : ''}>{money(low.cents)}</h1><p>{after(low)}</p></div>
         <dl className="stats"><div><dt>Starts at</dt><dd>{money(y.start)}</dd></div><div><dt>Ends at</dt><dd>{money(y.end)}</dd></div><div><dt>Total saved</dt><dd>{money(y.saved)}</dd></div>{!!y.loanStart && <div><dt>{loan?.name}</dt><dd>{money(y.loanStart)} → {y.loanEnd ? money(y.loanEnd) : 'paid off'}</dd></div>}</dl></div>
       <CashChart year={y.year} steps={steps(y)} ghost={base ? steps(base) : null} low={{ date: low.date, v: low.cents }} cushion={cushion} />
-      {y.year >= +data.today.slice(0, 4) && cushion > 0 && (y.under ? <Notice tone="bad">Below your {money(cushion)} cushion after {y.under.count} {y.under.count === 1 ? 'event' : 'events'}, first on {short(y.under.first)}.</Notice> : <Notice tone="good">Stays above your {money(cushion)} cushion{y.ahead ? ' for the rest of the year' : ' all year'}.</Notice>)}
+      {y.year >= +data.today.slice(0, 4) && cushion > 0 && (y.under ? <Notice tone="bad">{underNote(y.under, cushion)}</Notice> : <Notice tone="good">Stays above your {money(cushion)} cushion{y.ahead ? ' for the rest of the year' : ' all year'}.</Notice>)}
       {y.target && <Notice>{gap(y)}</Notice>}
     </>
   );
@@ -123,8 +128,8 @@ function YearTable({ r, loan, pick }: any) {
   );
 }
 
-function rowNote(r: any, y: any) {
-  if (r.kind === 'initial') return y.year === +r.date.slice(0, 4) && r.date.endsWith('-01-01') ? `Carried over from ${y.year - 1}` : null;
+function rowNote(r: any, y: any, first: number) {
+  if (r.kind === 'initial') return y.year > first ? `Carried over from ${y.year - 1}` : null;
   if (r.kind === 'check') return `Plan said ${money(r.planned)}`;
   if (r.kind === 'vest') return `${qty(r.shares)} shares × ${price(r.price)} × ${pct(r.keep, 0)}`;
   if (r.notNeeded) return 'The loan is already paid off';
@@ -138,7 +143,7 @@ function Events({ y, data, setOpen }: any) {
   return (
     <Card title={`${y.year} plan`} action={<button className="primary" onClick={() => setOpen({ is: 'event' })}>Add event</button>}>
       <div className="scroll"><table className="cash year"><thead><tr><th>Date</th><th>Event</th><th className="n">Amount</th><th className="n">{y.main}</th>{y.side && <th className="n">{y.side}</th>}<th className="n">Total saved</th>{!!y.loanStart && <th className="n">{loan?.name}</th>}</tr></thead>
-        <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y); return (
+        <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y, data.years[0].year); return (
           <tr key={i} className={[r.kind === 'check' ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed'].filter(Boolean).join(' ')}>
             <td className="nowrap">{short(r.date)}</td><td>{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}</td>
             <td className="n">{r.kind === 'check' ? signed(r.cents) : money(r.cents)}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}

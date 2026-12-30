@@ -15,7 +15,7 @@ describe('the cash plan', () => {
     const r = run({ events: [ev('2030-03-01', 'amount', -700000), ev('2030-06-01', 'amount', 900000), ev('2031-02-01', 'amount', -100000)] });
     expect(r.years.map((y) => [y.year, y.start, y.end, y.saved])).toEqual([[2030, 1000000, 1200000, 900000], [2031, 1200000, 1100000, 0]]);
     expect(r.years[0].low).toMatchObject({ date: '2030-03-01', cents: 300000 });
-    expect(r.years[0].under).toEqual({ count: 1, first: '2030-03-01' });
+    expect(r.years[0].under).toEqual({ count: 1, first: '2030-03-01', today: false });
     expect(r.years[1].under).toBeNull();
   });
   it('counts money in before money out on the same day', () => {
@@ -36,6 +36,17 @@ describe('the cash plan', () => {
     const r = run({ now: '2030-07-01', events: [ev('2030-03-01', 'amount', -900000), ev('2030-08-01', 'amount', -50000)], checks: [{ id: 1, date: '2030-03-01', of: 'fund', cents: 600000 }] });
     expect(r.checks[0]).toMatchObject({ planned: 100000, cents: 600000 });
     expect(r.years[0]).toMatchObject({ end: 550000, saved: 0, low: { cents: 550000 }, ahead: { cents: 550000, date: '2030-08-01' } });
+  });
+  it('says when today is already below the cushion', () => {
+    const events = [ev('2030-02-01', 'amount', -700000), ev('2030-10-01', 'amount', 900000)], now = '2030-06-01';
+    expect(run({ now, events }).years[0]).toMatchObject({ ahead: { cents: 300000, date: now }, under: { count: 1, first: now, today: true } });
+    // A real balance for today is what counts, not what the plan carried over.
+    expect(run({ now, events, checks: [{ id: 1, date: now, of: 'fund', cents: 800000 }] }).years[0]).toMatchObject({ ahead: { cents: 800000 }, under: null });
+  });
+  it('takes a real loan balance on the day the loan starts', () => {
+    const r = run({ now: '2030-07-01', checks: [{ id: 1, date: loan.date, of: 'loan', cents: 100000 }] }, { loan, start: { date: '2030-01-01', cents: 5000000 } });
+    expect(r.checks[0]).toMatchObject({ planned: 1000000, cents: 100000 });
+    expect(r.payoff).toBe('2030-02-01');
   });
   it('prices vests, uses project costs and moves money to a second fund', () => {
     const r = run({ projects: [{ id: 9, name: 'Fence', cents: 300000, done: 0 }], events: [ev('2030-02-01', 'vest', null, { key: 'S:ACME', shares: 10, keep: 0.6 }), ev('2030-03-01', 'project', null, { project_id: 9 }), ev('2030-04-01', 'move', 20000)] });
@@ -113,5 +124,30 @@ describe('the cash plan pages', () => {
     await call('POST', '/api/cash/events', { date: `${next}-02-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
     await refreshPrices(db, async () => ({ currency: 'USD', closes: [{ date: today(), price: 70 }] }));
     expect((await call('GET', '/api/cash')).body.stocks[0].price).toBe(70);
+  });
+  it('keeps the price of the day for a past vest, however late the stock was listed as held', async () => {
+    const start = `${y - 1}-01-01`, vest = `${y - 1}-03-10`;
+    await call('PUT', '/api/cash/settings', { start: { date: start, cents: 0 } });
+    await call('POST', '/api/cash/events', { date: vest, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
+    const { id } = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).body;
+    await call('PUT', `/api/accounts/${id}/positions`, { positions: [{ symbol: 'ACME', quantity: 1, price: 70 }] });
+    const vested = async () => (await call('GET', '/api/cash')).body.years[0].rows.find((r: any) => r.kind === 'vest').cents;
+    for (const price of [70, 90]) {
+      // The close before the vest day, as on a weekend.
+      await refreshPrices(db, async (_s, from) => { expect(from).toBe(vest); return { currency: 'USD', closes: [{ date: `${y - 1}-03-08`, price: 40 }, { date: today(), price }] }; });
+      expect(await vested()).toBe(20000);
+    }
+  });
+  it('adds one year however often it is asked for, and takes the last one off', async () => {
+    await call('POST', '/api/cash/events', { date: `${y}-02-01`, kind: 'amount', name: 'Pay', cents: 5 });
+    for (let i = 0; i < 2; i++) expect((await call('POST', '/api/cash/years', { year: next })).body.year).toBe(next);
+    await call('POST', '/api/cash/years', { year: next + 1 });
+    const years = async () => (await call('GET', '/api/cash')).body.years.map((x: any) => x.year);
+    expect(await years()).toEqual([y, next, next + 1]);
+    expect((await call('DELETE', `/api/cash/years/${next}`)).code).toBe(409);
+    for (const last of [next + 1, next]) expect((await call('DELETE', `/api/cash/years/${last}`)).code).toBe(200);
+    expect(await years()).toEqual([y]);
+    expect((await call('GET', '/api/cash')).body.events).toHaveLength(1);
+    expect((await call('DELETE', `/api/cash/years/${y}`)).code).toBe(409);
   });
 });

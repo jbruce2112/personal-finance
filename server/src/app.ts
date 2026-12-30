@@ -3,6 +3,8 @@ import { createReadStream, existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -59,13 +61,20 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
       if (!OPEN.has(path) && !authed(req)) throw new HttpError(401, 'Please sign in.');
     }
   });
+  // Files are compressed when the web app is built; this does the answers. Only a string is JSON or text.
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (typeof payload !== 'string' || payload.length < 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) return payload;
+    reply.header('content-encoding', 'gzip').header('vary', 'accept-encoding').removeHeader('content-length');
+    return promisify(gzip)(payload);
+  });
   app.setErrorHandler((e: any, _req, reply) => {
     const code = e instanceof ImportError ? 422 : (e.statusCode ?? 500);
     if (code >= 500) app.log.error(e);
     reply.code(code).send({ error: e.code === 'FST_REQ_FILE_TOO_LARGE' ? 'The file is larger than 25 MB.' : code >= 500 ? 'Something went wrong on the server. The log has details.' : e.message });
   });
 
-  app.get('/api/health', async () => { db.prepare('SELECT 1').get(); return { ok: true }; });
+  // Docker asks every 30 seconds, which would fill the log.
+  app.get('/api/health', { logLevel: 'warn' }, async () => { db.prepare('SELECT 1').get(); return { ok: true }; });
   app.get('/api/session', async (req) => ({ setup: !getSetting(db, 'password', null), authed: authed(req) }));
   app.post('/api/setup', body({ password: { type: 'string', minLength: 8, maxLength: 200 } }, ['password']), async (req, reply) => {
     if (getSetting(db, 'password', null)) throw new HttpError(409, 'A password is already set.');
@@ -156,9 +165,13 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   app.get('/api/accounts/:id', async (req) => {
     const a = need((req.params as any).id), now = today(), v = new Valuer(db), l = v.accounts.find((x) => x.account.id === a.id)!;
     const offset = Math.max(0, Number((req.query as any).offset) || 0);
+    const priced = (h: ReturnType<Valuer['positions']>) => h?.rows.map((p) => ({ ...p, cents: v.positionCents(p, now), current: p.key === 'CASH' ? 1 : (v.price(p.key, now)?.price ?? p.price) })) ?? null;
+    const positions = priced(v.positions(l, now)), last = positions ? null : v.lastPositions(l, now);
     return {
       ...summarize(v, l, now),
-      positions: v.positions(l, now)?.rows.map((p) => ({ ...p, cents: v.positionCents(p, now), current: p.key === 'CASH' ? 1 : (v.price(p.key, now)?.price ?? p.price) })) ?? null,
+      positions,
+      // Still a good start for the next list, when a newer balance has replaced it.
+      lastPositions: last && { date: last.date, rows: priced(last)! },
       balances: db.prepare('SELECT id, date, cents, import_id FROM balances WHERE account_id = ? ORDER BY date DESC, id DESC LIMIT 200').all(a.id),
       transactions: db.prepare('SELECT id, date, cents, payee, memo, category FROM transactions WHERE account_id = ? ORDER BY date DESC, id DESC LIMIT 100 OFFSET ?').all(a.id, offset),
       transactionCount: (db.prepare('SELECT count(*) n FROM transactions WHERE account_id = ?').get(a.id) as { n: number }).n,
@@ -177,7 +190,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   }, ['positions']), async (req) => {
     const a = need((req.params as any).id), b = req.body as any, d = notFuture(b.date ?? today());
     if (!isInvestment(a.kind)) throw new HttpError(400, 'Only investment accounts have holdings.');
-    const v = new Valuer(db), prev = v.positions(v.accounts.find((x) => x.account.id === a.id)!, d)?.rows ?? [];
+    const v = new Valuer(db), prev = v.lastPositions(v.accounts.find((x) => x.account.id === a.id)!, d)?.rows ?? [];
     db.transaction(() => {
       const set = db.prepare('INSERT INTO position_sets (account_id, date) VALUES (?, ?)').run(a.id, d).lastInsertRowid;
       for (const p of b.positions) {
@@ -313,7 +326,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
 
   // ---- Web app ----
   if (webDir && existsSync(webDir)) {
-    app.register(fastifyStatic, { root: webDir });
+    app.register(fastifyStatic, { root: webDir, preCompressed: true });
     app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') || req.method !== 'GET' ? reply.code(404).send({ error: 'Not found' }) : reply.sendFile('index.html')));
   }
   return app;

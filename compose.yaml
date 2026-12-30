@@ -11,5 +11,8 @@ services:
       TZ: ${TZ:-America/New_York}
     volumes:
       - finance-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
 volumes:
   finance-data:
