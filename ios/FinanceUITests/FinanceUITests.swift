@@ -18,13 +18,7 @@ final class FinanceUITests: XCTestCase {
         picture("1 Sign in")
         app.buttons["Sign in"].tap()
 
-        // iOS offers to save the password, on a sheet that covers the app.
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 15) {
-            // A tap while the sheet is still sliding in does nothing.
-            for _ in 0..<5 where notNow.exists { sleep(1); notNow.tap(); _ = notNow.waitForNonExistence(timeout: 3) }
-            XCTAssertFalse(notNow.exists)
-        }
+        skipSavingPassword(wait: 15)
 
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
         sleep(1)
@@ -33,7 +27,11 @@ final class FinanceUITests: XCTestCase {
         picture("3 Accounts")
         let card = text("Travel card")
         // Rows load as they scroll in, and one behind the tab bar can't be tapped.
-        for _ in 0..<6 where !card.exists || card.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !card.exists || card.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            // On a slow machine the password sheet can come this late, and it takes the swipes.
+            skipSavingPassword(wait: 1)
+            app.swipeUp(velocity: .slow)
+        }
         card.tap()
         XCTAssertTrue(text("Balance history").waitForExistence(timeout: 10))
         app.buttons["Add a balance"].tap()
@@ -109,6 +107,15 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(address.waitForExistence(timeout: 10))
+    }
+
+    /// iOS offers to save the password, on a sheet that covers the app.
+    @MainActor private func skipSavingPassword(wait: TimeInterval) {
+        let notNow = app.buttons["Not Now"]
+        guard notNow.waitForExistence(timeout: wait) else { return }
+        // A tap while the sheet is still sliding in does nothing.
+        for _ in 0..<5 where notNow.exists { sleep(1); notNow.tap(); _ = notNow.waitForNonExistence(timeout: 3) }
+        XCTAssertFalse(notNow.exists)
     }
 
     /// Says what was on screen when a step failed.
