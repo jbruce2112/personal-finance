@@ -10,9 +10,9 @@ interface Tracked { scenarioId: number; name: string; date: string; accounts: nu
 interface Scenario { id: number; name: string; plan: Plan }
 
 // ---- What a plan may contain ----
-const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
-const orNull = (s: Record<string, unknown>) => ({ anyOf: [{ type: 'null' }, s] });
-const num = (minimum: number, maximum: number) => ({ type: 'number', minimum, maximum });
+export const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
+export const orNull = (s: Record<string, unknown>) => ({ anyOf: [{ type: 'null' }, s] });
+export const num = (minimum: number, maximum: number) => ({ type: 'number', minimum, maximum });
 const year = { type: 'integer', minimum: 1900, maximum: 2200 }, rate = num(-0.95, 5), share = num(0, 0.95), cents = num(0, 1e13), name = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
 const accountRule = { growth: rate, yearly: num(-1e13, 1e13) };
 /** In the app a cost points at a project by id, and in a file by name. */
@@ -30,16 +30,18 @@ const planFields = (accounts: Record<string, unknown>, project: Record<string, u
 const planSchema = planFields({ type: 'object', maxProperties: 500, additionalProperties: obj(accountRule, []) }, { projectId: { type: 'integer' } });
 const planFile = { type: 'array', minItems: 1, maxItems: 50, items: obj({ name, plan: planFields({ type: 'array', maxItems: 500, items: obj({ name: { type: 'string', maxLength: 100 }, kind: { type: 'string' }, ...accountRule }, ['name']) }, { project: { type: 'string', maxLength: 200 } }) }) };
 
+/** Today's balances and holdings, in the shape projections start from. */
+export const startOf = (v: Valuer, d: string): Start => ({
+  date: d,
+  accounts: v.accounts.flatMap((l) => {
+    const c = v.value(l, d);
+    return c === null ? [] : [{ id: l.account.id, kind: l.account.kind, cents: c, holdings: (v.positions(l, d)?.rows ?? []).filter((p) => p.key !== 'CASH').map((p) => ({ key: p.key, quantity: p.quantity, cents: v.positionCents(p, d) })) }];
+  }),
+});
+
 export function planRoutes(app: FastifyInstance, db: Db) {
   const goals = () => db.prepare('SELECT id, name, cents, basis, year, inflate, calc FROM goals ORDER BY id').all().map((g: any) => ({ ...g, calc: g.calc && JSON.parse(g.calc) })) as Goal[];
   const scenarios = () => { const ps = allProjects(db); return (db.prepare('SELECT id, name, plan FROM scenarios ORDER BY id').all() as any[]).map((s) => ({ ...s, plan: withProjects(JSON.parse(s.plan), ps) })) as Scenario[]; };
-  const startOf = (v: Valuer, d: string): Start => ({
-    date: d,
-    accounts: v.accounts.flatMap((l) => {
-      const c = v.value(l, d);
-      return c === null ? [] : [{ id: l.account.id, kind: l.account.kind, cents: c, holdings: (v.positions(l, d)?.rows ?? []).filter((p) => p.key !== 'CASH').map((p) => ({ key: p.key, quantity: p.quantity, cents: v.positionCents(p, d) })) }];
-    }),
-  });
   const checkYears = (p: Plan) => {
     const y = +today().slice(0, 4);
     if (p.endYear < y || p.endYear > y + 80) throw new HttpError(400, `Choose a last year between ${y} and ${y + 80}.`);

@@ -16,6 +16,7 @@ import { buildPreview, commitImport, undoImport, type ImportOptions } from './im
 import { ImportError } from './import/types.js';
 import { isoDate, today } from './import/values.js';
 import { planRoutes } from './plans.js';
+import { retirementRoutes } from './retirement.js';
 import { refreshPrices, quoteSymbol, yahoo, type QuoteSource, type RefreshResult, type Security } from './prices.js';
 import { Valuer } from './valuation.js';
 
@@ -206,6 +207,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   });
 
   planRoutes(app, db);
+  retirementRoutes(app, db);
   cashRoutes(app, db);
 
   // ---- Holdings and prices ----

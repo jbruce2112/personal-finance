@@ -84,6 +84,20 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 **Save plans to a file** writes the assumptions as JSON, with accounts by name, to load into another copy of the app. Don't commit that file: it holds your numbers.
 
+## Retirement
+
+**Retirement** works out what you need to retire, what you'll have, and the age the two meet. It needs your birth year. Everything is in today's money.
+
+- **What you'll need** is your monthly spending for a year, plus tax, divided by the withdrawal rate. One-time costs, health insurance until 65 and kids are added on top. The basic goal leaves out kids.
+- **Paying off the house** drops the loan payment from the spending and adds what you'd still owe as a one-time cost. Without a figure of your own, that's today's mortgage balance.
+- **What you'll have** starts from today's investments and steps to each year-end, like plans. Growth after inflation is (1 + return) ÷ (1 + inflation) − 1, and savings are added at the end of the year. An age means the end of the year you turn it.
+- **Partial retirement** can come first, with its own savings and return until full retirement.
+- **Compare with** draws one of your plans on the same chart, using this page's inflation.
+- **Getting to 59½** compares the spending before that age with what's outside retirement accounts and HSAs, if today's split holds.
+- **Yearly limits** for the 401(k), IRA and HSA are for people under 50 and are kept in `server/src/retirement.ts`.
+
+Changes show straight away and are kept only when you save. **Save to a file** writes your figures as JSON; keep that file out of this repository.
+
 ## Cash plan
 
 **Cash plan** is one year at a time, a row for each dated event: pay, stock vests, bills, projects and loan payments, with the balance after each. Each year carries on from the one before.
