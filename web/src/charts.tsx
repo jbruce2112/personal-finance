@@ -170,13 +170,13 @@ export function Meter({ value, label }: { value: number; label: string }) {
 }
 
 export interface Slice { key: string; label: string; cents: number }
-/** Shares of one total as a ring, largest first. Past seven, the smallest are added up as "Other". */
+/** Shares of one total as a ring, largest first. The ten largest are named and any more are added up as "Other". */
 export function Donut({ slices, label }: { slices: Slice[]; label: string }) {
   const [on, setOn] = useState<string | null>(null);
-  const some = slices.filter((s) => s.cents > 0).sort((a, b) => b.cents - a.cents), total = some.reduce((s, p) => s + p.cents, 0), rest = some.length > 7 ? some.slice(6) : [];
+  const some = slices.filter((s) => s.cents > 0).sort((a, b) => b.cents - a.cents), total = some.reduce((s, p) => s + p.cents, 0), rest = some.slice(10);
   // The ring ends beside the first slice, and violet (6) is hard to tell from blue (1), so six slices end on green (7).
-  const parts = (rest.length ? some.slice(0, 6) : some).map((s, i) => ({ ...s, color: `var(--c${some.length === 6 && i === 5 ? 7 : i + 1})` }));
-  if (rest.length) parts.push({ key: ' other', label: `Other (${rest.length})`, cents: rest.reduce((s, p) => s + p.cents, 0), color: 'var(--muted)' });
+  const parts = some.slice(0, 10).map((s, i) => ({ ...s, color: `var(--c${some.length === 6 && i === 5 ? 7 : i + 1})` }));
+  if (rest.length) parts.push({ key: ' other', label: rest.length > 1 ? `Other (${rest.length})` : rest[0].label, cents: rest.reduce((s, p) => s + p.cents, 0), color: 'var(--muted)' });
   const size = 220, r = 88, around = 2 * Math.PI * r, below = slices.filter((s) => s.cents < 0), cur = parts.find((p) => p.key === on);
   const xy = (len: number) => { const a = (len / around) * 2 * Math.PI; return `${(size / 2 + r * Math.sin(a)).toFixed(3)},${(size / 2 - r * Math.cos(a)).toFixed(3)}`; };
   let start = 0;
