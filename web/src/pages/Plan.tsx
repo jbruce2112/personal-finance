@@ -153,7 +153,7 @@ function Track({ data, cur, reload, dirty }: any) {
 // ---- Assumptions ----
 const show = (x: number) => String(+(x * 100).toFixed(4));
 /** Keeps what was typed while it isn't a number yet, and only passes on numbers in range. */
-function Num({ value, onChange, scale = 1, min = -Infinity, max = Infinity, blank, label, placeholder, whole }: { value: number | null | undefined; onChange: (n: number | null) => void; scale?: number; min?: number; max?: number; blank?: boolean; label: string; placeholder?: string; whole?: boolean }) {
+export function Num({ value, onChange, scale = 1, min = -Infinity, max = Infinity, blank, label, placeholder, whole }: { value: number | null | undefined; onChange: (n: number | null) => void; scale?: number; min?: number; max?: number; blank?: boolean; label: string; placeholder?: string; whole?: boolean }) {
   const text = value == null ? '' : String(+(value / scale).toFixed(6)), [s, setS] = useState(text), typed = useRef(text);
   useEffect(() => { if (text !== typed.current) { typed.current = text; setS(text); } }, [text]);
   const read = (t: string) => { const c = t.replace(/[$,%\s]/g, ''); if (!c) return blank ? null : undefined; const n = Number(c); return !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n)) ? undefined : n; };
@@ -162,9 +162,9 @@ function Num({ value, onChange, scale = 1, min = -Infinity, max = Infinity, blan
     onChange={(e) => { setS(e.target.value); const n = read(e.target.value); if (n === undefined) return; const v = n === null ? null : +(n * scale).toFixed(8); typed.current = v === null ? '' : String(+(v / scale).toFixed(6)); onChange(v); }}
     onBlur={() => { if (bad) { setS(text); typed.current = text; } }} />;
 }
-const Percent = (p: any) => <Num {...p} scale={0.01} min={p.min ?? -95} max={p.max ?? 500} />;
-const Dollars = (p: any) => <Num {...p} scale={100} max={1e11} />;
-const Year = (p: any) => <Num {...p} whole min={1900} max={2200} />;
+export const Percent = (p: any) => <Num {...p} scale={0.01} min={p.min ?? -95} max={p.max ?? 500} />;
+export const Dollars = (p: any) => <Num {...p} scale={100} max={1e11} />;
+export const Year = (p: any) => <Num {...p} whole min={1900} max={2200} />;
 
 /** Letting go of a project keeps its last name and cost, to change by hand. */
 const fromProject = (p: any) => (p ? { projectId: p.id, label: p.name, cents: 0 - p.cents } : { projectId: undefined });
