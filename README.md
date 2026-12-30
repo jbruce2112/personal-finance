@@ -1,0 +1,161 @@
+# Personal finance
+
+A self-hosted net worth, investment and planning app. One container, one SQLite file, one user.
+
+## Run it
+
+You need Docker with the Compose plugin.
+
+```sh
+git clone https://github.com/jbruce2112/personal-finance.git
+cd personal-finance
+echo "TZ=America/New_York" > .env   # your time zone
+docker compose up -d --build
+```
+
+Open `http://<server>:8080` and choose a password. Do this right away: until a password is set, anyone on your network can set it.
+
+### Update
+
+```sh
+git pull && docker compose up -d --build
+```
+
+That builds the image on the server. To download the one CI built instead, sign the server in to GitHub's registry once. Create a [classic personal access token](https://github.com/settings/tokens/new?scopes=read:packages&description=finance-server) with only `read:packages`, then run this and paste the token as the password:
+
+```sh
+docker login ghcr.io -u jbruce2112
+```
+
+From then on, update with:
+
+```sh
+git pull && docker compose pull && docker compose up -d
+```
+
+CI publishes from `main` after the checks pass, for x86-64 (amd64) only. On an ARM server, keep building.
+
+The app serves plain HTTP, so use it on a network you trust. To reach it from outside, put it behind a VPN such as WireGuard or Tailscale. Don't forward the port on your router.
+
+**Forgot the password?** Set `APP_PASSWORD` in the container's environment and restart. It replaces the old password and signs out every device. Remove it afterwards.
+
+## Get data in
+
+Go to **Import** and drop in one or more files. Nothing is saved until you've reviewed it, and any import can be undone. Rows that a later import also contained are kept.
+
+| Format | Notes |
+| --- | --- |
+| CSV, TSV | Delimiter, encoding, header row, date order, decimal style and signs are detected. Files without a header work too. |
+| XLSX | Each sheet is read as its own account. Sheets without data are left out. |
+| OFX, QFX | Bank, card, loan and investment statements, OFX 1 and 2. The most reliable choice when a bank offers it. |
+| QIF | Bank, cash and card accounts. |
+
+A file can hold transactions, holdings (ticker and quantity) or balances. A history with years or months across the top, one row per account, works as well.
+
+What the importer does for you:
+
+- **Overlapping files are safe.** Rows you already have are recognized by bank ID, or by date, amount and description. Two identical coffees on one day stay two coffees.
+- **The same transaction from two formats** is flagged as a possible duplicate and left out unless you tick it.
+- **A running balance**, when the file has one, is checked against the amounts and then used to set the account balance.
+- **Unreadable rows are listed**, never dropped silently.
+- **Column fixes and sign choices are remembered** for the next file with the same headers.
+
+- **Plans aren't records.** Workbook tabs named as plans, budgets or forecasts are left out unless you tick them, and rows dated in the future are never imported.
+
+A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history.
+
+## How values are worked out
+
+- Bank, card and loan accounts start from the latest known balance and add later transactions. Without any balance, an account isn't counted until you add one.
+- Investment accounts are quantity × latest price. Their transactions are kept for reference and don't change the value.
+- With automatic prices on, a stock split multiplies the shares you held before it, so past values stay right and you don't need to edit the holding.
+- Debts are stored as negative numbers, so net worth is a plain sum.
+
+## Plan ahead
+
+**Plan** starts from today's balances and steps to each year-end. Make several plans and compare them; edits show on the chart straight away and are kept only when you save.
+
+- **Each year, in order:** growth, a market drop if you added one, contributions, planned sales, one-time amounts, then spending. The current year counts only for the part that's left.
+- **Holdings with their own path** have their own growth, price changes and sales. After-tax sale money goes to a transfer account, which counts as an investment. Tax is a share of the whole sale, not of the gain.
+- **Loans** charge interest monthly and stop at zero. Without a yearly payment they stay as they are.
+- **One-time costs and spending** come evenly from cash, investments and the transfer account. No sale tax is added for one-time costs.
+- **Goals** can be in today's money, which makes the target rise with inflation.
+- **Tracking a plan** keeps a copy of its figures, so later edits don't move the target.
+
+**Save plans to a file** writes the assumptions as JSON, with accounts by name, to load into another copy of the app. Don't commit that file: it holds your numbers.
+
+## Cash plan
+
+**Cash plan** is one year at a time, a row for each dated event: pay, stock vests, bills, projects and loan payments, with the balance after each. Each year carries on from the one before.
+
+- **Lowest point.** The top of the page shows the lowest balance in the year (for this year, the lowest still ahead) and warns when it falls below your cushion.
+- **Same day.** Money in counts first, then loan payments, then money out.
+- **Stock vests** use the latest price until the day they vest. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
+- **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
+- **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was.
+- **Milestones** lists projects and costs. A project's event always uses its cost from the list.
+- **+ next year** copies the last year's events, except projects and extra loan payments.
+- **Save to a file** and **Load a cash plan file** move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
+
+It's a projection of one fund you name, so it isn't tied to an account and doesn't change your net worth.
+
+## iPhone app
+
+`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings and plans, and can add balances and update prices. Imports, plan edits and account details stay in the web app.
+
+To install it you need a Mac with Xcode 26 or later:
+
+1. Open `ios/Finance.xcodeproj`, pick the **Finance** target, then your team under **Signing & Capabilities**.
+2. Connect the iPhone, choose it at the top of the window and press **Run**.
+3. In the app, enter the address you use for the web app and the same password.
+
+With a paid developer account the install lasts up to a year. With a free Apple account it stops opening after 7 days, until you run it again.
+
+The app talks only to your server. Plain HTTP works for home network and Tailscale addresses; anything else needs HTTPS. The sign-in token is kept in the phone's keychain, and the last figures are saved, encrypted, so they still show when the server is out of reach. Signing out removes both.
+
+## Privacy
+
+The app makes no outside requests by default. **Settings > Automatic prices** turns on lookups from Yahoo Finance, which send ticker symbols and a date range only. That endpoint is unofficial and may stop working; the last known prices are kept if it does.
+
+## Backups
+
+The server saves copies in `/data/backups` by itself, and checks that each one opens and reads cleanly:
+
+- **Every day**, keeping the newest 14 as `finance-<date>.db`.
+- **Before an update that changes the database**, keeping the newest 5 as `before-upgrade-<date>-v<version>.db`. If that copy can't be saved, the app doesn't start and the database is left as it was; `docker compose logs` has the reason.
+
+If a daily copy fails, the **Overview** page says so. **Settings** lists the copies and can download any of them. They share a disk with the app, so a download kept elsewhere is what helps if the disk fails.
+
+To restore one of the saved copies, list them and put its name in `BACKUP`:
+
+```sh
+docker compose run --rm --no-deps finance ls /data/backups
+BACKUP=finance-2027-01-15.db
+docker compose stop
+docker compose run --rm --no-deps finance sh -c "test -f '/data/backups/$BACKUP' && rm -f /data/finance.db-wal /data/finance.db-shm && cp '/data/backups/$BACKUP' /data/finance.db"
+docker compose up -d
+```
+
+To restore a downloaded file, saved as `backup.db`:
+
+```sh
+docker compose stop
+docker compose run --rm --no-deps -v "$PWD/backup.db:/restore.db:ro" finance sh -c 'rm -f /data/finance.db-wal /data/finance.db-shm && cp /restore.db /data/finance.db'
+docker compose up -d
+```
+
+Restoring replaces everything entered since that copy, and the password goes back to the one used then. A copy from before an upgrade is upgraded again when the app starts.
+
+## Develop
+
+```sh
+npm install
+npm run dev:server   # API on :8080, data in server/data
+npm run dev:web      # web app on :5173
+npm test
+swift test --package-path ios   # the iPhone app's shared code; also runs on Linux
+```
+
+The **iPhone app** workflow builds the app, walks through it in a simulator against a server filled by `ios/seed.mjs`, and keeps pictures of each screen. It runs only on pull requests that touch `ios`.
+
+`server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/projection.ts` works out plans. Tests use made-up data; never commit real statements.

@@ -1,0 +1,58 @@
+import Foundation
+
+enum Money {
+    private static func format(_ v: Double, _ digits: Int, max: Int? = nil) -> String {
+        let s = abs(v).formatted(.number.precision(.fractionLength(digits...(max ?? digits))).rounded(rule: .toNearestOrAwayFromZero).locale(Locale(identifier: "en_US")))
+        // Rounding can leave nothing, and "−$0" would look wrong.
+        let zero = !s.contains { ("1"..."9").contains($0) }
+        return (v < 0 && !zero ? "−$" : "$") + s
+    }
+    static func whole(_ cents: Int?) -> String { cents.map { format(Double($0) / 100, 0) } ?? "–" }
+    static func exact(_ cents: Int?) -> String { cents.map { format(Double($0) / 100, 2) } ?? "–" }
+    static func signed(_ cents: Int) -> String { (cents > 0 ? "+" : "") + whole(cents) }
+    static func price(_ dollars: Double?) -> String { dollars.map { format($0, 2, max: $0 < 1 ? 6 : 2) } ?? "–" }
+    /// Short enough for a chart axis: $1.2M.
+    static func compact(_ cents: Double) -> String {
+        let v = abs(cents / 100)
+        // Steps sit just under the next unit, so 999,960 becomes $1M and not $1000K.
+        for (size, unit) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] where v >= size * 0.99995 {
+            return format(cents / 100 / size, 0, max: v / size < 10 ? 2 : 1) + unit
+        }
+        return format(cents / 100, 0)
+    }
+    /// Reads what someone typed. Nil when it isn't an amount.
+    static func cents(_ text: String) -> Int? {
+        let s = text.replacingOccurrences(of: "−", with: "-").filter { !"$, \u{a0}".contains($0) }
+        guard s.range(of: #"^-?(\d+(\.\d*)?|\.\d+)$"#, options: .regularExpression) != nil,
+              let d = Decimal(string: s, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        var x = d * 100, r = Decimal()
+        NSDecimalRound(&r, &x, 0, .plain)
+        // The server's own limit.
+        guard abs(r) <= 100_000_000_000_000 else { return nil }
+        return NSDecimalNumber(decimal: r).intValue
+    }
+}
+
+func percent(_ x: Double, digits: Int = 1) -> String { String(format: "%.\(digits)f%%", x * 100).replacingOccurrences(of: "-", with: "−") }
+
+func quantity(_ x: Double) -> String { x.formatted(.number.precision(.fractionLength(0...8)).locale(Locale(identifier: "en_US"))) }
+
+/// The server's dates are plain days such as 2026-12-30. Noon keeps them on that day in any time zone.
+enum Day {
+    static func date(_ iso: String) -> Date? {
+        let p = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+    static func iso(_ d: Date) -> String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+    static func label(_ iso: String?) -> String {
+        guard let iso, let d = date(iso) else { return "–" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "MMM d, yyyy"
+        return f.string(from: d)
+    }
+}

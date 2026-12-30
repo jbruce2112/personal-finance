@@ -1,0 +1,170 @@
+import { useCallback, useState } from 'react';
+import { compactMoney, day, money, pct } from './lib';
+
+function useWidth() {
+  const [w, setW] = useState(0);
+  // A callback, because the chart can first appear after the page does.
+  const ref = useCallback((el: HTMLDivElement) => {
+    const o = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+function ticks(lo: number, hi: number, n = 4) {
+  const raw = (hi - lo || 1) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw)!;
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; v < hi + step; v += step) out.push(v);
+  return out;
+}
+
+export interface Point { date: string; net: number; assets: number; debts: number }
+export function NetWorthChart({ points }: { points: Point[] }) {
+  const [ref, w] = useWidth(), [at, setAt] = useState<number | null>(null), [table, setTable] = useState(false);
+  const h = 260, L = 52, R = 14, T = 14, B = 26;
+  if (points.length < 2) return <p className="muted pad">One day of data so far. Import a balance history, or check back after your next update, to see a trend.</p>;
+  const t = (d: string) => Date.parse(d), t0 = t(points[0].date), t1 = t(points.at(-1)!.date);
+  const vals = points.map((p) => p.net), ys = ticks(Math.min(0, ...vals), Math.max(...vals, 0)), y0 = ys[0], y1 = ys.at(-1)!;
+  const x = (d: string) => L + ((t(d) - t0) / (t1 - t0)) * (w - L - R), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.net).toFixed(1)}`).join('');
+  const span = (t1 - t0) / 864e5, nx = Math.max(2, Math.min(7, Math.floor(w / 110)));
+  const xt = span > 800
+    ? (() => { const a = new Date(t0).getUTCFullYear() + 1, b = new Date(t1).getUTCFullYear(), s = Math.ceil((b - a + 1) / nx) || 1; return Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => ({ d: `${a + i * s}-01-01`, l: String(a + i * s) })); })()
+    : Array.from({ length: nx }, (_, i) => { const d = new Date(t0 + ((t1 - t0) * i) / (nx - 1)).toISOString().slice(0, 10); return { d, l: new Date(d + 'T12:00').toLocaleDateString('en-US', span > 100 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }) }; });
+  const move = (clientX: number, el: Element) => {
+    const px = clientX - el.getBoundingClientRect().left;
+    let best = 0;
+    points.forEach((p, i) => { if (Math.abs(x(p.date) - px) < Math.abs(x(points[best].date) - px)) best = i; });
+    setAt(best);
+  };
+  const cur = at === null ? null : points[at];
+  return (
+    <div>
+      <div ref={ref} className="chart">
+        {w > 0 && !table && (
+          <svg width={w} height={h} role="img" aria-label={`Net worth from ${day(points[0].date)} to ${day(points.at(-1)!.date)}, now ${money(points.at(-1)!.net)}`} tabIndex={0}
+            onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerDown={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
+            onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(Math.max(0, Math.min(points.length - 1, (at ?? points.length - 1) + d))); } }}>
+            {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
+            {xt.map((k, i) => <text key={k.d} x={x(k.d)} y={h - 6} textAnchor={span <= 800 && i === 0 ? 'start' : span <= 800 && i === xt.length - 1 ? 'end' : 'middle'}>{k.l}</text>)}
+            <path d={`${line}L${x(points.at(-1)!.date)},${y(Math.max(0, y0))}L${x(points[0].date)},${y(Math.max(0, y0))}Z`} fill="var(--c1)" opacity=".1" />
+            <path d={line} fill="none" stroke="var(--c1)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            {cur && <line x1={x(cur.date)} x2={x(cur.date)} y1={T} y2={h - B} className="axis" />}
+            {(() => { const p = cur ?? points.at(-1)!; return <circle cx={x(p.date)} cy={y(p.net)} r="5" fill="var(--c1)" stroke="var(--surface)" strokeWidth="2" />; })()}
+          </svg>
+        )}
+        {cur && !table && (
+          <div className="tip" style={{ left: Math.min(Math.max(x(cur.date), 90), w - 90) }}>
+            <span>{day(cur.date)}</span><b>{money(cur.net)}</b><span>Assets {money(cur.assets)}</span><span>Debts {money(-cur.debts)}</span>
+          </div>
+        )}
+        {table && <div className="scroll"><table><thead><tr><th>Date</th><th className="n">Net worth</th><th className="n">Assets</th><th className="n">Debts</th></tr></thead><tbody>
+          {[...points].reverse().map((p) => <tr key={p.date}><td>{day(p.date)}</td><td className="n">{money(p.net)}</td><td className="n">{money(p.assets)}</td><td className="n">{money(-p.debts)}</td></tr>)}</tbody></table></div>}
+      </div>
+      <button className="link small" onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show as table'}</button>
+    </div>
+  );
+}
+
+export interface Line { label: string; color: string; points: { date: string; v: number }[]; dashed?: boolean }
+/** What happened, then where one or two plans lead. `goals` are dashed lines that can move with inflation. */
+export function PlanChart({ history, lines, goals, note }: { history: Line; lines: Line[]; goals: Line[]; note: (date: string) => string | null }) {
+  const [ref, w] = useWidth(), [at, setAt] = useState<string | null>(null);
+  const h = 300, L = 56, R = 14, T = 16, B = 26, all = [history, ...lines], pts = all.flatMap((l) => l.points);
+  const dates = [...new Set(pts.map((p) => p.date))].sort();
+  if (dates.length < 2) return null;
+  const top = Math.max(0, ...pts.map((p) => p.v)), shown = goals.filter((g) => g.points.some((p) => p.v <= top * 1.6));
+  const t = (d: string) => Date.parse(d), t0 = t(dates[0]), t1 = t(dates.at(-1)!);
+  const ys = ticks(Math.min(0, ...pts.map((p) => p.v)), Math.max(top, ...shown.map((g) => Math.min(top * 1.6, Math.max(...g.points.map((p) => p.v)))))), y0 = ys[0], y1 = ys.at(-1)!;
+  const x = (d: string) => L + ((t(d) - t0) / (t1 - t0)) * (w - L - R), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
+  const path = (l: Line) => l.points.filter((p) => p.v <= y1).map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+  // Points are year-ends, so a year's label sits under its last day.
+  const a = new Date(t0).getUTCFullYear(), b = +dates.at(-1)!.slice(0, 4), step = Math.max(1, Math.ceil((b - a + 1) / Math.max(2, Math.floor(w / 80))));
+  const move = (clientX: number, el: Element) => { const px = clientX - el.getBoundingClientRect().left; setAt(dates.reduce((m, d) => (Math.abs(x(d) - px) < Math.abs(x(m) - px) ? d : m), dates[0])); };
+  const here = at === null ? [] : all.flatMap((l) => { const p = l.points.find((q) => q.date === at); return p ? [{ ...l, v: p.v }] : []; });
+  const legend = lines.length > 1 || history.points.length > 1 ? all.filter((l) => l.points.length > 1) : [];
+  return (
+    <div>
+      {legend.length > 1 && <ul className="keys">{legend.map((l) => <li key={l.label}><i style={{ background: l.color }} />{l.label}</li>)}{shown.length > 0 && <li><i className="dash" />{shown.length > 1 ? 'Goals' : 'Goal'}</li>}</ul>}
+      <div ref={ref} className="chart">
+        {w > 0 && <svg width={w} height={h} role="img" aria-label={`${lines.map((l) => `${l.label} reaches ${money(l.points.at(-1)?.v)} by ${day(l.points.at(-1)?.date ?? null)}`).join('. ')}. The table below has every year.`} tabIndex={0}
+          onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerDown={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
+          onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(dates[Math.max(0, Math.min(dates.length - 1, (at ? dates.indexOf(at) : dates.length - 1) + d))]); } }}>
+          {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
+          {Array.from({ length: Math.max(0, Math.floor((b - a) / step) + 1) }, (_, i) => a + i * step).map((k) => <text key={k} x={x(`${k}-12-31`)} y={h - 6} textAnchor={k === b ? 'end' : 'middle'}>{k}</text>)}
+          {shown.map((g) => { const p = g.points.filter((q) => q.v <= y1); return <g key={g.label}><path d={path(g)} fill="none" stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 4" /><text x={x(p[0].date)} y={y(p[0].v) - 6}>{g.label}</text></g>; })}
+          {[...lines].reverse().map((l) => <path key={l.label} d={path(l)} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
+          {history.points.length > 1 && <path d={path(history)} fill="none" stroke={history.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+          {at && <line x1={x(at)} x2={x(at)} y1={T} y2={h - B} className="axis" />}
+          {here.map((l) => <circle key={l.label} cx={x(at!)} cy={y(l.v)} r="5" fill={l.color} stroke="var(--surface)" strokeWidth="2" />)}
+        </svg>}
+        {at && <div className="tip" style={{ left: Math.min(Math.max(x(at), 100), w - 100) }}><span>{day(at)}{note(at) && `, ${note(at)}`}</span>{here.map((l) => <span key={l.label}><i style={{ background: l.color }} /> {l.label} <b>{money(l.v)}</b></span>)}</div>}
+      </div>
+    </div>
+  );
+}
+
+export interface Step { date: string; v: number }
+/** A year's running balance: flat between events, with a step at each one. `ghost` is the same year at today's prices. */
+export function CashChart({ year, steps, ghost, low, cushion }: { year: number; steps: Step[]; ghost: Step[] | null; low: Step; cushion: number }) {
+  const [ref, w] = useWidth(), [at, setAt] = useState<string | null>(null);
+  const h = 240, L = 56, R = 14, T = 14, B = 26, t0 = Date.parse(`${year}-01-01`), t1 = Date.parse(`${year + 1}-01-01`);
+  const vals = [...steps, ...(ghost ?? [])].map((p) => p.v), ys = ticks(Math.min(0, ...vals), Math.max(cushion, ...vals)), y0 = ys[0], y1 = ys.at(-1)!;
+  const x = (d: string) => L + ((Date.parse(d) - t0) / (t1 - t0)) * (w - L - R), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
+  const path = (ps: Step[]) => ps.map((p, i) => (i ? `H${x(p.date).toFixed(1)}V${y(p.v).toFixed(1)}` : `M${x(p.date).toFixed(1)},${y(p.v).toFixed(1)}`)).join('') + `H${w - R}`;
+  const days = [...new Set(steps.map((p) => p.date))], on = (ps: Step[], d: string) => ps.filter((p) => p.date <= d).at(-1);
+  // Between events the balance is the last one before the pointer.
+  const move = (clientX: number, el: Element) => { const px = clientX - el.getBoundingClientRect().left; setAt(days.filter((d) => x(d) <= px + 3).at(-1) ?? days[0]); };
+  const cur = at && days.includes(at) ? at : null, every = w < 560 ? 2 : 1;
+  return (
+    <div>
+      <div ref={ref} className="chart">
+        {w > 0 && <svg width={w} height={h} role="img" aria-label={`Running balance in ${year}, lowest ${money(low.v)} on ${day(low.date)}. The table below has every event.`} tabIndex={0}
+          onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerDown={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
+          onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(days[Math.max(0, Math.min(days.length - 1, (cur ? days.indexOf(cur) : -1) + d))]); } }}>
+          {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
+          {Array.from({ length: 12 }, (_, i) => i).filter((i) => i % every === 0).map((i) => { const d = `${year}-${String(i + 1).padStart(2, '0')}-01`; return <text key={i} x={x(d)} y={h - 6}>{new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short' })}</text>; })}
+          {cushion > 0 && <line x1={L} x2={w - R} y1={y(cushion)} y2={y(cushion)} stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 4" />}
+          {ghost && <path d={path(ghost)} fill="none" stroke="var(--muted)" strokeWidth="2" opacity=".5" />}
+          <path d={path(steps)} fill="none" stroke="var(--c1)" strokeWidth="2" strokeLinejoin="round" />
+          {cur && <line x1={x(cur)} x2={x(cur)} y1={T} y2={h - B} className="axis" />}
+          <circle cx={x(low.date)} cy={y(low.v)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" />
+        </svg>}
+        {cur && <div className="tip" style={{ left: Math.min(Math.max(x(cur), 90), w - 90) }}><span>{day(cur)}</span><b>{money(on(steps, cur)!.v)}</b>{ghost && <span>At today’s price {money(on(ghost, cur)?.v)}</span>}</div>}
+      </div>
+      <ul className="keys"><li><i style={{ background: 'var(--c1)' }} />Running balance</li><li><i className="dot" />Lowest point</li>{cushion > 0 && <li><i className="dash" />{money(cushion)} cushion</li>}{ghost && <li><i style={{ background: 'var(--muted)', opacity: 0.5 }} />At today’s price</li>}</ul>
+    </div>
+  );
+}
+
+/** Each year's closing balance as a bar, and its lowest point as a dot. */
+export function YearsChart({ years, target }: { years: { year: number; end: number; low: number }[]; target: { name: string; cents: number; year: number } | null }) {
+  const [ref, w] = useWidth(), h = 250, L = 56, R = 14, T = 22, B = 26;
+  const vals = years.flatMap((q) => [q.end, q.low]), ys = ticks(Math.min(0, ...vals), Math.max(0, target?.cents ?? 0, ...vals)), y0 = ys[0], y1 = ys.at(-1)!;
+  const slot = (w - L - R) / years.length, bar = Math.min(76, slot * 0.6), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B), ti = years.findIndex((q) => q.year === target?.year);
+  return (
+    <div>
+      <div ref={ref} className="chart">{w > 0 && <svg width={w} height={h} role="img" aria-label={years.map((q) => `${q.year} ends at ${money(q.end)}, lowest ${money(q.low)}`).join('; ')}>
+        {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
+        {years.map((q, i) => { const cx = L + slot * (i + 0.5); return <g key={q.year}><rect x={cx - bar / 2} y={y(Math.max(0, q.end))} width={bar} height={Math.abs(y(0) - y(q.end))} rx="3" fill="var(--c1)" opacity=".45" /><circle cx={cx} cy={y(q.low)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" /><text x={cx} y={h - 6} textAnchor="middle">{q.year}</text></g>; })}
+        {target && ti >= 0 && <g><line x1={L + slot * ti} x2={L + slot * (ti + 1)} y1={y(target.cents)} y2={y(target.cents)} stroke="var(--text)" strokeWidth="1.5" strokeDasharray="5 4" /><text x={L + slot * (ti + 1)} y={y(target.cents) - 6} textAnchor="end">{target.name}, {compactMoney(target.cents)}</text></g>}
+      </svg>}</div>
+      <ul className="keys"><li><i style={{ background: 'var(--c1)', opacity: 0.45, height: 10 }} />End of year</li><li><i className="dot" />Lowest point in the year</li></ul>
+    </div>
+  );
+}
+
+export function SplitBar({ parts }: { parts: { label: string; cents: number; color: string }[] }) {
+  const shown = parts.filter((p) => p.cents > 0), total = shown.reduce((s, p) => s + p.cents, 0);
+  if (!total) return null;
+  return (
+    <div>
+      <div className="split" aria-hidden="true">{shown.map((p) => <i key={p.label} title={`${p.label} ${money(p.cents)}`} style={{ flexGrow: p.cents / total, background: p.color }} />)}</div>
+      <ul className="legend">{shown.map((p) => <li key={p.label}><i style={{ background: p.color }} /><span>{p.label}</span><b>{money(p.cents)}</b><span className="muted">{pct(p.cents / total)}</span></li>)}</ul>
+    </div>
+  );
+}
+
+export function Meter({ value, label }: { value: number; label: string }) {
+  return <div className="meter" role="progressbar" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></div>;
+}

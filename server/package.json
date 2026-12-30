@@ -1,0 +1,29 @@
+{
+  "name": "@pf/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.10",
+    "papaparse": "^5.7.2",
+    "read-excel-file": "^9.3.34"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
+    "@types/papaparse": "^5.5.3",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "write-excel-file": "^4.1.24"
+  }
+}

@@ -1,0 +1,113 @@
+import SwiftUI
+
+struct AccountView: View {
+    let account: Account
+    @Environment(Session.self) private var session
+    @State private var adding = false
+    @State private var deleting: AccountDetail.Balance?
+    @State private var error: String?
+
+    var body: some View {
+        Loaded<AccountDetail, _>(path: "/accounts/\(account.id)") { d in
+            let a = d.account, sign = a.isDebt ? -1 : 1
+            Section {
+                Hero(title: a.isDebt ? "Amount you owe" : a.kindLabel + (a.closed ? " · closed" : ""), amount: Money.exact(a.shown))
+                Text(a.asOf == nil ? "No balance yet" : "As of \(Day.label(a.asOf))").foregroundStyle(.secondary)
+                Button("Add a balance", systemImage: "plus") { adding = true }
+            }
+            if let ps = d.positions, !ps.isEmpty {
+                Section("Holdings") { ForEach(ps) { p in
+                    AmountRow(amount: Money.whole(p.cents)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.symbol.isEmpty ? p.name : p.symbol)
+                            if p.key != "CASH" { Text("\(quantity(p.quantity)) × \(Money.price(p.current))").font(.footnote).foregroundStyle(.secondary) }
+                        }
+                    }
+                } }
+            }
+            if !d.balances.isEmpty {
+                Section {
+                    ForEach(d.balances.prefix(12)) { b in
+                        AmountRow(amount: Money.exact(b.cents * sign)) { Text(Day.label(b.date)) }
+                            .swipeActions { Button("Delete") { deleting = b }.tint(.red) }
+                    }
+                } header: { Text("Balance history") } footer: { if d.balances.count > 12 { Text("The latest 12. The web app has the rest.") } }
+            }
+            if !d.transactions.isEmpty {
+                Section {
+                    ForEach(d.transactions) { t in
+                        AmountRow(amount: Money.exact(t.cents)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.payee.isEmpty ? "No description" : t.payee).lineLimit(2)
+                                Text([Day.label(t.date), t.category].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: { Text("Transactions") } footer: { if d.transactionCount > d.transactions.count { Text("The latest \(d.transactions.count) of \(d.transactionCount.formatted()). The web app has the rest.") } }
+            }
+        }
+        .navigationTitle(account.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $adding) { AddBalanceView(account: account) }
+        .confirmationDialog("Delete this balance?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
+            Button("Delete the balance from \(Day.label(b.date))", role: .destructive) {
+                Task { do { _ = try await session.run { try await $0.data("DELETE", "/balances/\(b.id)") }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
+            }
+        }
+        .alert("That didn’t work", isPresented: .init(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+}
+
+private struct AddBalanceView: View {
+    let account: Account
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var date = Date.now
+    @State private var error: String?
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Text("$").foregroundStyle(.secondary)
+                        TextField(account.isDebt ? "Amount you owe" : "Balance", text: $text).keyboardType(.decimalPad).focused($focused)
+                        if account.group == AccountGroup.cash.rawValue {
+                            // The number pad has no minus key.
+                            Button("Overdrawn", systemImage: "plus.forwardslash.minus") { text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                        }
+                    }
+                    DatePicker("At the end of", selection: $date, in: ...Date.now, displayedComponents: .date)
+                } footer: {
+                    if account.group == AccountGroup.investments.rawValue { Text("If this account lists its holdings, a newer balance replaces their value until you update the holdings.") }
+                }
+                if let error { Section { Text(error).foregroundStyle(Color.down) } }
+            }
+            .navigationTitle(account.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || text.isEmpty) }
+            }
+            .onAppear { focused = true }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func save() {
+        guard let c = Money.cents(text) else { error = "Enter the balance as a number."; return }
+        busy = true; error = nil
+        let body = NewBalance(cents: account.isDebt ? -c : c, date: Day.iso(date))
+        Task {
+            do {
+                _ = try await session.run { try await $0.data("POST", "/accounts/\(account.id)/balances", body: body) }
+                session.refresh()
+                dismiss()
+            } catch is CancellationError {} catch { self.error = error.localizedDescription }
+            busy = false
+        }
+    }
+}

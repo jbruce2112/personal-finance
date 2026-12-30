@@ -1,0 +1,125 @@
+import SwiftUI
+
+extension Color {
+    init(_ light: UInt32, _ dark: UInt32) {
+        self.init(uiColor: UIColor { t in
+            let v = t.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+        })
+    }
+    // The web app's colors.
+    static let c1 = Color(0x257DE0, 0x338CED)
+    static let c2 = Color(0xF47230, 0xE76624)
+    static let c3 = Color(0x00B894, 0x00A888)
+    static let track = Color(0xCCE3FD, 0x0E3D7E)
+    static let up = Color(0x006C10, 0x4FCE63)
+    static let down = Color(0xB3262A, 0xF08A8A)
+}
+
+extension AccountGroup {
+    var color: Color {
+        switch self {
+        case .investments: .c1
+        case .property: .c2
+        case .cash: .c3
+        case .debt: .secondary
+        }
+    }
+}
+
+/// A list that loads one thing from the server, keeps it fresh, and says so when it can't.
+struct Loaded<T: Decodable, Content: View>: View {
+    let path: String
+    @ViewBuilder let content: (T) -> Content
+    @Environment(Session.self) private var session
+    @State private var loader = Loader<T>()
+
+    private struct Key: Hashable { let path: String; let version: Int }
+
+    var body: some View {
+        List {
+            if let e = loader.error, loader.value != nil {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e)
+                            if let d = loader.savedAt { Text("Showing figures from \(d.formatted(date: .abbreviated, time: .shortened)).").foregroundStyle(.secondary) }
+                        }.font(.subheadline)
+                    } icon: { Image(systemName: "wifi.exclamationmark") }
+                }
+            }
+            if let v = loader.value { content(v) }
+        }
+        .overlay {
+            if loader.value == nil {
+                if let e = loader.error {
+                    ContentUnavailableView { Label("Can’t show this yet", systemImage: "wifi.exclamationmark") } description: {
+                        Text("\(e) Away from home, turn on your VPN first.")
+                    } actions: { Button("Try again") { session.refresh() } }
+                } else { ProgressView() }
+            }
+        }
+        .task(id: Key(path: path, version: session.version)) { await loader.load(path, session) }
+        .refreshable {
+            // SwiftUI may cancel a refresh when the list redraws, so the request runs in a task of its own.
+            await Task { await loader.load(path, session) }.value
+        }
+    }
+}
+
+/// A label with an amount on the right. Stacks when the text is large.
+struct AmountRow<Label: View>: View {
+    let amount: String
+    var color: Color = .primary
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) { label; Spacer(minLength: 12); value }
+            VStack(alignment: .leading, spacing: 2) { label; value }
+        }
+        .accessibilityElement(children: .combine)
+    }
+    private var value: some View { Text(amount).monospacedDigit().foregroundStyle(color).fixedSize() }
+}
+
+struct Meter: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.track)
+                Capsule().fill(Color.c1).frame(width: g.size.width * min(1, max(0, value)))
+            }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
+    }
+}
+
+struct Hero: View {
+    let title: String
+    let amount: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(amount).font(.system(.largeTitle, weight: .bold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct LockView: View {
+    @Environment(Lock.self) private var lock
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.background).ignoresSafeArea()
+            VStack(spacing: 20) {
+                Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(.secondary)
+                if lock.isLocked { Button("Unlock") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent) }
+            }
+        }
+        .task(id: phase) { if phase == .active && lock.isLocked { await lock.unlock() } }
+    }
+}

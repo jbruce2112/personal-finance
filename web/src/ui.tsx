@@ -1,0 +1,34 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { KINDS } from './lib';
+
+export const Card = ({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) => (
+  <section className={`card ${className}`}>{(title || action) && <header><h2>{title}</h2>{action}</header>}{children}</section>
+);
+export const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}{hint && <small className="muted">{hint}</small>}</label>;
+export const KindSelect = ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label?: string }) => (
+  <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+    {[['Cash', ['checking', 'savings', 'cash']], ['Investments', ['brokerage', 'retirement', 'hsa', 'crypto']], ['Property', ['property', 'vehicle', 'other_asset']], ['Debts', ['credit_card', 'loan', 'mortgage']]].map(([g, ks]) => (
+      <optgroup key={g as string} label={g as string}>{(ks as string[]).map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}</optgroup>
+    ))}
+  </select>
+);
+export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode }) => (
+  <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : 'status'}><span aria-hidden="true">{{ info: 'ℹ', warn: '⚠', bad: '✕', good: '✓' }[tone]}</span><div>{children}</div></div>
+);
+export const LoadError = ({ error, retry, children }: { error: string; retry: () => void; children?: ReactNode }) => <Notice tone="bad">{error} <button className="link" onClick={retry}>Try again</button>{children}</Notice>;
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return <dialog ref={ref} onClose={onClose} aria-label={title}><header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={() => ref.current?.close()}>✕</button></header>{children}</dialog>;
+}
+/** Runs an async submit once at a time and shows what went wrong. */
+export function Form({ onSubmit, submit, children, danger }: { onSubmit: () => Promise<unknown>; submit: string; children: ReactNode; danger?: ReactNode }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const go = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setErr(''); try { await onSubmit(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
+  return <form onSubmit={go}>{children}{err && <Notice tone="bad">{err}</Notice>}<div className="row end">{danger}<button className="primary" disabled={busy}>{busy ? 'Working…' : submit}</button></div></form>;
+}
+/** Two clicks for anything that deletes data. */
+export function Confirm({ label, sure, onConfirm }: { label: string; sure: string; onConfirm: () => Promise<unknown> }) {
+  const [armed, setArmed] = useState(false), [err, setErr] = useState('');
+  return <><button type="button" className={armed ? 'danger' : 'link'} onBlur={() => setArmed(false)} onClick={() => (armed ? onConfirm().catch((e) => setErr(e.message)) : setArmed(true))}>{armed ? sure : label}</button>{err && <span className="bad-text">{err}</span>}</>;
+}

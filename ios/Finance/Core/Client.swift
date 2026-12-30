@@ -1,0 +1,141 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct Problem: LocalizedError, Equatable {
+    enum Kind { case offline, signedOut, other }
+    var kind = Kind.other
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Turns what someone types into the server's address.
+///
+/// Plain HTTP carries the password and balances unencrypted, so it's allowed only for addresses on a home
+/// network or Tailscale (whose traffic is already encrypted). Anywhere else must use HTTPS.
+func serverURL(_ text: String) throws -> URL {
+    let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let typedScheme = s.contains("://")
+    guard !s.isEmpty, var c = URLComponents(string: typedScheme ? s : "http://\(s)"), let host = c.host?.lowercased(), !host.isEmpty, c.user == nil, c.password == nil else {
+        throw Problem(message: "Enter the address you use for the web app, such as 192.168.1.20:8080.")
+    }
+    let local = isLocal(host)
+    if !typedScheme {
+        c.scheme = local ? "http" : "https"
+        if local && c.port == nil { c.port = 8080 }
+    }
+    c.scheme = c.scheme?.lowercased()
+    guard c.scheme == "https" || c.scheme == "http" else { throw Problem(message: "The address should start with http:// or https://.") }
+    guard c.scheme == "https" || local else { throw Problem(message: "\(host) isn’t on your home network, so it needs https:// to keep your password private.") }
+    c.path = ""; c.query = nil; c.fragment = nil
+    guard let url = c.url else { throw Problem(message: "That address isn’t valid.") }
+    return url
+}
+
+func isLocal(_ host: String) -> Bool {
+    let h = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    if h.contains(":") {
+        return h == "::1" || ["fe8", "fe9", "fea", "feb", "fc", "fd"].contains { h.hasPrefix($0) }
+    }
+    let parts = h.split(separator: ".", omittingEmptySubsequences: false)
+    let n = parts.compactMap { UInt8($0) }
+    if parts.count == 4 && n.count == 4 {
+        return n[0] == 10 || n[0] == 127 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && (16...31).contains(n[1])) || (n[0] == 169 && n[1] == 254) || (n[0] == 100 && (64...127).contains(n[1]))
+    }
+    // A bare number such as 134744072 is another way to write an IP address, so it isn't a local name.
+    if parts.count == 1 { return h.contains { $0.isLetter } && !h.hasPrefix("0x") }
+    return [".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net"].contains { h.hasSuffix($0) }
+}
+
+/// Following a redirect could send the sign-in somewhere else, so none are followed.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct Client: Sendable {
+    let server: URL
+    var token: String?
+
+    /// No cookies and no URL cache: the token lives in the keychain, and saved figures in `Saved`.
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpShouldSetCookies = false
+        c.httpCookieStorage = nil
+        c.urlCache = nil
+        c.timeoutIntervalForRequest = 15
+        return URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
+    }()
+
+    func data(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> Data {
+        guard let url = URL(string: "/api\(path)", relativeTo: server) else { throw Problem(message: "That address isn’t valid.") }
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            r.httpBody = try JSONEncoder().encode(body)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await Self.session.data(for: r) } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw Problem(kind: .offline, message: "Can’t reach your server.")
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if (200..<300).contains(code) { return data }
+        if (300..<400).contains(code) { throw Problem(message: "That address sends you to another one. Enter the final address, as your browser shows it.") }
+        let message = (try? JSONDecoder().decode(ServerError.self, from: data))?.error
+        throw Problem(kind: code == 401 ? .signedOut : (502...504).contains(code) ? .offline : .other, message: message ?? "The server answered \(code).")
+    }
+
+    func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> T {
+        try Self.decode(try await data(method, path, body: body))
+    }
+
+    static func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch {
+            throw Problem(message: "The app didn’t understand the server’s answer. Check that the server and this app are both up to date.")
+        }
+    }
+
+    /// Checks that this really is the finance server, then trades the password for a token.
+    func signIn(password: String) async throws -> String {
+        guard let info = try? JSONDecoder().decode(SessionInfo.self, from: try await data("GET", "/session")) else {
+            throw Problem(message: "Something answered at that address, but it isn’t the finance app.")
+        }
+        if info.setup { throw Problem(message: "Choose a password in the web app first, then sign in here.") }
+        let r: SignedIn = try await send("POST", "/login", body: Credentials(password: password))
+        return r.token
+    }
+}
+
+/// The last answer for each screen, so the app still shows something away from home.
+struct Saved: Sendable {
+    let folder: URL
+
+    private func file(_ path: String) -> URL {
+        folder.appendingPathComponent(path.map { $0.isLetter || $0.isNumber ? String($0) : "_" }.joined() + ".json")
+    }
+    func read(_ path: String) -> (data: Data, at: Date)? {
+        let f = file(path)
+        guard let data = try? Data(contentsOf: f), let at = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date else { return nil }
+        return (data, at)
+    }
+    func write(_ path: String, _ data: Data) {
+        var dir = folder
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        #if os(iOS)
+        // Encrypted while the phone is locked, and left out of iCloud backups.
+        try? data.write(to: file(path), options: [.atomic, .completeFileProtection])
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? dir.setResourceValues(v)
+        #else
+        _ = dir; dir = folder
+        try? data.write(to: file(path), options: .atomic)
+        #endif
+    }
+    func clear() { try? FileManager.default.removeItem(at: folder) }
+}

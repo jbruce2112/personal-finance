@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { addMonths, runCash, type CashEvent, type CashInput, type CashSettings } from '../src/cash.js';
+import { openDb, type Db } from '../src/db.js';
+import { today } from '../src/import/values.js';
+import { refreshPrices } from '../src/prices.js';
+
+let id = 0;
+const ev = (date: string, kind: CashEvent['kind'], cents: number | null, o: Partial<CashEvent> = {}): CashEvent => ({ id: ++id, date, kind, name: kind, cents, key: null, shares: null, keep: null, project_id: null, ...o });
+const loan = { name: 'Boat loan', cents: 1000000, date: '2030-01-15', rate: 0.12, payment: 200000, paymentName: 'Boat payment', next: '2030-02-01', number: 3 };
+const run = (o: Partial<CashInput>, s: Partial<CashSettings> = {}) => runCash({ settings: { start: { date: '2030-01-01', cents: 1000000 }, cushion: 500000, loan: null, years: {}, ...s }, events: [], checks: [], projects: [], now: '2029-06-01', price: () => 100, ...o });
+
+describe('the cash plan', () => {
+  it('keeps a running balance, carries it into the next year and finds the lowest point', () => {
+    const r = run({ events: [ev('2030-03-01', 'amount', -700000), ev('2030-06-01', 'amount', 900000), ev('2031-02-01', 'amount', -100000)] });
+    expect(r.years.map((y) => [y.year, y.start, y.end, y.saved])).toEqual([[2030, 1000000, 1200000, 900000], [2031, 1200000, 1100000, 0]]);
+    expect(r.years[0].low).toMatchObject({ date: '2030-03-01', cents: 300000 });
+    expect(r.years[0].under).toEqual({ count: 1, first: '2030-03-01' });
+    expect(r.years[1].under).toBeNull();
+  });
+  it('counts money in before money out on the same day', () => {
+    const r = run({ events: [ev('2030-03-01', 'amount', -1100000), ev('2030-03-01', 'amount', 500000)] });
+    expect(r.years[0].low.cents).toBe(400000);
+  });
+  it('takes interest out of each loan payment and stops at payoff', () => {
+    const r = run({ events: [ev('2030-02-10', 'extra', 500000), ev('2030-12-01', 'extra', 50000)] }, { loan, start: { date: '2030-01-01', cents: 5000000 } });
+    const rows = r.years[0].rows.filter((x) => x.kind === 'scheduled');
+    expect(rows[0]).toMatchObject({ name: 'Boat payment #3', interest: 10000, cents: -200000, loan: 810000 });
+    // 310,000 is left after the extra payment; two more payments finish it.
+    expect(rows.map((x) => x.loan)).toEqual([810000, 113100, 0]);
+    expect(rows[2]).toMatchObject({ paysOff: true, cents: -114231 });
+    expect(r.payoff).toBe('2030-04-01');
+    expect(r.years[0].rows.at(-1)).toMatchObject({ notNeeded: true, cents: 0, loan: 0 });
+  });
+  it('continues from a real balance, and says how far off the plan was', () => {
+    const r = run({ now: '2030-07-01', events: [ev('2030-03-01', 'amount', -900000), ev('2030-08-01', 'amount', -50000)], checks: [{ id: 1, date: '2030-03-01', of: 'fund', cents: 600000 }] });
+    expect(r.checks[0]).toMatchObject({ planned: 100000, cents: 600000 });
+    expect(r.years[0]).toMatchObject({ end: 550000, saved: 0, low: { cents: 550000 }, ahead: { cents: 550000, date: '2030-08-01' } });
+  });
+  it('prices vests, uses project costs and moves money to a second fund', () => {
+    const r = run({ projects: [{ id: 9, name: 'Fence', cents: 300000, done: 0 }], events: [ev('2030-02-01', 'vest', null, { key: 'S:ACME', shares: 10, keep: 0.6 }), ev('2030-03-01', 'project', null, { project_id: 9 }), ev('2030-04-01', 'move', 20000)] });
+    expect(r.years[0]).toMatchObject({ end: 740000, sideEnd: 20000, saved: 60000 });
+  });
+  it('keeps payments on the last day of short months', () => {
+    expect([1, 2, 13].map((n) => addMonths('2030-01-31', n))).toEqual(['2030-02-28', '2030-03-31', '2031-02-28']);
+  });
+});
+
+describe('the cash plan pages', () => {
+  let db: Db, app: ReturnType<typeof buildApp>, auth: Record<string, string>;
+  const y = +today().slice(0, 4), next = y + 1;
+  const call = async (method: any, url: string, payload?: any) => { const r = await app.inject({ method, url, payload, headers: auth }); return { code: r.statusCode, body: r.json() }; };
+  beforeEach(async () => {
+    db = openDb(':memory:');
+    app = buildApp({ db });
+    auth = { authorization: `Bearer ${(await app.inject({ method: 'POST', url: '/api/setup', payload: { password: 'long enough' } })).json().token}` };
+    await call('PUT', '/api/cash/settings', { start: { date: `${y}-01-01`, cents: 1000000 } });
+  });
+  it('needs a password and a start', async () => {
+    expect((await app.inject({ url: '/api/cash' })).statusCode).toBe(401);
+    const fresh = openDb(':memory:'), a = buildApp({ db: fresh }), t = (await a.inject({ method: 'POST', url: '/api/setup', payload: { password: 'long enough' } })).json().token;
+    expect((await a.inject({ method: 'POST', url: '/api/cash/events', payload: { date: `${y}-02-01`, kind: 'amount', name: 'Pay', cents: 5 }, headers: { authorization: `Bearer ${t}` } })).statusCode).toBe(409);
+  });
+  it('drops only the price of future vests', async () => {
+    await call('PUT', '/api/cash/price', { symbol: 'acme', price: 50 });
+    await call('POST', '/api/cash/events', { date: `${y}-01-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
+    await call('POST', '/api/cash/events', { date: `${next}-02-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
+    expect((await call('GET', '/api/cash')).body.years.at(-1).end).toBe(1050000);
+    expect((await call('GET', '/api/cash?drop=0.2')).body.years.at(-1).end).toBe(1045000);
+  });
+  it('previews a change without saving it', async () => {
+    const [i] = (await call('POST', '/api/cash/events', { date: `${next}-02-01`, kind: 'amount', name: 'Boat', cents: -800000 })).body.ids;
+    const r = (await call('POST', '/api/cash/try', { id: i, event: { date: `${next}-02-01`, kind: 'amount', name: 'Boat', cents: -100000 } })).body;
+    expect(r.event.balance).toBe(900000);
+    expect(r.years.at(-1)).toMatchObject({ before: { cents: 200000 }, after: { cents: 900000 } });
+    expect((await call('GET', '/api/cash')).body.years.at(-1).end).toBe(200000);
+  });
+  it('repeats an event monthly, and copies a year without its one-offs', async () => {
+    const p = (await call('POST', '/api/cash/projects', { name: 'Fence', cents: 30000 })).body.id;
+    expect((await call('POST', '/api/cash/events', { date: `${next}-01-31`, kind: 'amount', name: 'Save', cents: 1000, months: 3 })).body.ids).toHaveLength(3);
+    await call('POST', '/api/cash/events', { date: `${next}-05-01`, kind: 'project', projectId: p });
+    expect((await call('POST', '/api/cash/events', { date: `${next}-06-01`, kind: 'project', projectId: p })).code).toBe(409);
+    expect((await call('POST', '/api/cash/years')).body.year).toBe(next + 1);
+    const r = (await call('GET', '/api/cash')).body;
+    expect(r.years.at(-1)).toMatchObject({ year: next + 1, start: 973000, end: 976000 });
+    await call('DELETE', `/api/cash/projects/${p}`);
+    expect((await call('GET', '/api/cash')).body.events).toHaveLength(6);
+  });
+  it('keeps one real balance a day, and none in the future', async () => {
+    for (const cents of [5, 700000]) expect((await call('POST', '/api/cash/checks', { date: today(), of: 'fund', cents })).code).toBe(200);
+    const r = (await call('GET', '/api/cash')).body;
+    expect(r.checks).toHaveLength(1);
+    expect(r.years[0].end).toBe(700000);
+    expect((await call('POST', '/api/cash/checks', { date: `${next}-12-01`, of: 'fund', cents: 1 })).code).toBe(400);
+    expect((await call('POST', '/api/cash/checks', { date: today(), of: 'loan', cents: 1 })).code).toBe(400);
+  });
+  it('saves to a file and loads it back, but only replaces a plan when told to', async () => {
+    await call('PUT', '/api/cash/price', { symbol: 'ACME', price: 50 });
+    const p = (await call('POST', '/api/cash/projects', { name: 'Fence', cents: 30000 })).body.id;
+    await call('POST', '/api/cash/events', { date: `${next}-05-01`, kind: 'project', projectId: p });
+    await call('POST', '/api/cash/events', { date: `${next}-02-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
+    await call('PUT', '/api/cash/settings', { loan: { ...loan, date: `${y}-01-15`, next: `${y}-02-01` } });
+    await call('POST', '/api/cash/checks', { date: today(), of: 'fund', cents: 700000 });
+    const before = (await call('GET', '/api/cash')).body, file = (await call('GET', '/api/cash/export')).body;
+    expect((await call('POST', '/api/cash/import', file)).code).toBe(409);
+    // A bad row leaves the plan as it was.
+    expect((await call('POST', '/api/cash/import', { cashPlan: { ...file.cashPlan, events: [{ date: `${next}-02-31`, kind: 'amount', name: 'x', cents: 1 }] }, replace: true })).code).toBe(400);
+    expect((await call('GET', '/api/cash')).body.years).toEqual(before.years);
+    expect((await call('POST', '/api/cash/import', { ...file, replace: true })).code).toBe(200);
+    expect((await call('GET', '/api/cash')).body.years.map((x: any) => [x.end, x.loanEnd])).toEqual(before.years.map((x: any) => [x.end, x.loanEnd]));
+  });
+  it('fetches prices for shares that have yet to vest', async () => {
+    await call('POST', '/api/cash/events', { date: `${next}-02-01`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 });
+    await refreshPrices(db, async () => ({ currency: 'USD', closes: [{ date: today(), price: 70 }] }));
+    expect((await call('GET', '/api/cash')).body.stocks[0].price).toBe(70);
+  });
+});

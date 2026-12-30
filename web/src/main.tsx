@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { api } from './lib';
+import { AccountPage } from './pages/Account';
+import { CashPage } from './pages/Cash';
+import { HoldingsPage } from './pages/Holdings';
+import { ImportPage } from './pages/Import';
+import { Overview } from './pages/Overview';
+import { PlanPage } from './pages/Plan';
+import { SettingsPage } from './pages/Settings';
+import './style.css';
+import { Field, Form, Notice } from './ui';
+
+const useHash = () => {
+  const [h, set] = useState(location.hash.slice(1) || '/');
+  useEffect(() => { const f = () => { set(location.hash.slice(1) || '/'); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  return h;
+};
+
+function SignIn({ setup, done }: { setup: boolean; done: () => void }) {
+  const [pw, setPw] = useState('');
+  return (
+    <main className="signin card">
+      <h1>{setup ? 'Choose a password' : 'Sign in'}</h1>
+      {setup && <p className="muted">Anyone on your network can open this page, so your data stays behind this password. It can’t be recovered by email.</p>}
+      <Form submit={setup ? 'Get started' : 'Sign in'} onSubmit={async () => { await api(setup ? '/setup' : '/login', 'POST', { password: pw }); done(); }}>
+        <Field label="Password" hint={setup ? 'At least 8 characters.' : undefined}><input type="password" autoFocus required minLength={setup ? 8 : 1} autoComplete={setup ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+      </Form>
+    </main>
+  );
+}
+
+function App() {
+  const [s, setS] = useState<{ setup: boolean; authed: boolean } | null>(null), [err, setErr] = useState(''), path = useHash();
+  const load = () => { api('/session').then((x) => { setS(x); setErr(''); }, (e) => setErr(e.message)); };
+  useEffect(() => { load(); addEventListener('signed-out', load); return () => removeEventListener('signed-out', load); }, []);
+  if (err) return <main><Notice tone="bad">{err} <button className="link" onClick={load}>Try again</button></Notice></main>;
+  if (!s) return null;
+  if (!s.authed) return <SignIn setup={s.setup} done={load} />;
+  const nav = [['/', 'Overview'], ['/plan', 'Plan'], ['/cash', 'Cash plan'], ['/holdings', 'Holdings'], ['/import', 'Import'], ['/settings', 'Settings']];
+  const acct = /^\/account\/(\d+)/.exec(path);
+  return (
+    <>
+      <nav aria-label="Main">{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (h === '/' && acct) ? 'page' : undefined}>{l}</a>)}</nav>
+      <main>{acct ? <AccountPage key={acct[1]} id={+acct[1]} /> : path === '/plan' ? <PlanPage /> : path === '/cash' ? <CashPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

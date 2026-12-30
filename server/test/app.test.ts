@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { openDb, type Db } from '../src/db.js';
+import { today } from '../src/import/values.js';
+import { parseChart, refreshPrices, type QuoteSource } from '../src/prices.js';
+import { Valuer } from '../src/valuation.js';
+
+let db: Db, app: ReturnType<typeof buildApp>, auth: Record<string, string>;
+const quote = (o: Record<string, [string, number][]>, currency = 'USD'): QuoteSource => async (s) => {
+  if (!o[s]) throw new Error('No data found');
+  return { currency, closes: o[s].map(([date, price]) => ({ date, price })) };
+};
+const call = async (method: any, url: string, payload?: any) => { const r = await app.inject({ method, url, payload, headers: auth }); return { code: r.statusCode, body: r.json() }; };
+beforeEach(async () => {
+  db = openDb(':memory:');
+  app = buildApp({ db, quotes: quote({ ACME: [[today(), 12]] }) });
+  const r = await app.inject({ method: 'POST', url: '/api/setup', payload: { password: 'long enough' } });
+  auth = { authorization: `Bearer ${r.json().token}` };
+});
+
+describe('sign in', () => {
+  it('keeps everything behind the password', async () => {
+    for (const url of ['/api/overview', '/api/holdings', '/api/backup', '/api/imports', '/api/accounts/1', '//api/overview', '/api/%6fverview']) {
+      const r = await app.inject({ url });
+      expect([401, 404], url).toContain(r.statusCode);
+      expect(r.body).not.toContain('netWorth');
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/setup', payload: { password: 'another one' } })).statusCode).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'wrong' } })).statusCode).toBe(401);
+    const ok = await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'long enough' } });
+    expect(ok.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Strict/);
+  });
+  it('slows down guessing', async () => {
+    for (let i = 0; i < 8; i++) await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'x' } });
+    expect((await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'long enough' } })).statusCode).toBe(429);
+  });
+});
+
+describe('net worth', () => {
+  it('adds assets, subtracts debts and tracks the goal', async () => {
+    const lastYear = `${+today().slice(0, 4) - 1}-12-31`;
+    await call('POST', '/api/accounts', { name: 'House', kind: 'property', cents: 50000000, date: lastYear });
+    await call('POST', '/api/accounts', { name: 'Loan', kind: 'mortgage', cents: -30000000, date: lastYear });
+    const { body: b } = await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' });
+    expect((await call('PUT', `/api/accounts/${b.id}/positions`, { positions: [{ symbol: 'acme', quantity: 10, price: 5 }, { symbol: '', name: 'Cash', quantity: 100 }] })).code).toBe(200);
+    await call('POST', '/api/goals', { name: 'Freedom', cents: 100000, basis: 'investments' });
+    const o = (await call('GET', '/api/overview?range=all')).body;
+    expect(o).toMatchObject({ net: 20015000, assets: 50015000, debts: -30000000, goals: [{ name: 'Freedom', current: 15000 }] });
+    expect(o.series[0]).toMatchObject({ date: lastYear, net: 20000000 });
+    expect(o.series.at(-1).date).toBe(today());
+    expect(o.changes.find((c: any) => c.label === 'This year')).toMatchObject({ cents: 15000, newAccounts: 1 });
+  });
+  it('does not call a year-old figure "1 month"', async () => {
+    await call('POST', '/api/accounts', { name: 'Old', kind: 'savings', cents: 100, date: '2020-12-31' });
+    expect((await call('GET', '/api/overview')).body.changes).toEqual([]);
+  });
+  it('rejects bad input', async () => {
+    expect((await call('POST', '/api/accounts', { name: 'x', kind: 'nope' })).code).toBe(400);
+    expect((await call('POST', '/api/accounts', { name: 'x', kind: 'cash', cents: 1, date: '2999-01-01' })).code).toBe(400);
+    expect((await call('GET', '/api/accounts/99')).code).toBe(404);
+  });
+});
+
+describe('prices', () => {
+  const hold = (positions: any[], kind = 'brokerage') => call('POST', '/api/accounts', { name: kind, kind }).then((r) => call('PUT', `/api/accounts/${r.body.id}/positions`, { positions, date: '2026-01-02' }));
+  const net = () => new Valuer(db).totals(today()).net;
+  it('makes no request until turned on', async () => {
+    expect((await call('POST', '/api/prices/refresh')).code).toBe(409);
+  });
+  it('updates value, including history, without touching quantities', async () => {
+    await hold([{ symbol: 'ACME', quantity: 10, price: 10 }]);
+    await refreshPrices(db, quote({ ACME: [['2025-12-31', 9], ['2026-01-05', 11], ['2026-01-06', 12]] }));
+    expect(net()).toBe(12000);
+    expect(new Valuer(db).totals('2026-01-05').net).toBe(11000);
+  });
+  it('asks for coins and funds separately, and refuses a price that can’t be the same thing', async () => {
+    await hold([{ symbol: 'BTC', quantity: 1, price: 20 }], 'retirement');
+    await hold([{ symbol: 'BTC', quantity: 1, price: 50000 }], 'crypto');
+    const r = await refreshPrices(db, quote({ BTC: [['2026-01-02', 900]], 'BTC-USD': [['2026-01-02', 50000], ['2026-01-03', 51000]] }));
+    expect(r.updated).toBe(1);
+    expect(r.failed[0]).toMatchObject({ key: 'S:BTC' });
+    expect(net()).toBe(5102000);
+  });
+  it('moves a fund with no ticker along with an index', async () => {
+    await hold([{ symbol: '', name: 'US Market Trust', quantity: 10, price: 100 }], 'retirement');
+    await call('PUT', '/api/securities', { key: 'N:US MARKET TRUST', proxy: { symbol: 'VTI', nav: 100, date: '2026-01-02' } });
+    await refreshPrices(db, quote({ VTI: [['2026-01-02', 200], ['2026-01-05', 220]] }));
+    expect(net()).toBe(110000);
+  });
+  it('keeps the last price when the service fails', async () => {
+    await hold([{ symbol: 'ACME', quantity: 10, price: 10 }]);
+    expect((await refreshPrices(db, quote({}))).failed).toHaveLength(1);
+    expect((await refreshPrices(db, quote({ ACME: [['2026-01-05', 11]] }, 'CAD'))).failed[0].reason).toContain('CAD');
+    expect(net()).toBe(10000);
+  });
+  it('parses the chart response', () => {
+    const t = Date.parse('2026-01-05T14:30:00Z') / 1000;
+    expect(parseChart({ chart: { result: [{ meta: { currency: 'USD', gmtoffset: -18000, regularMarketPrice: 12, regularMarketTime: t + 86400 }, timestamp: [t, t + 86400], indicators: { quote: [{ close: [11, null] }] } }] } }).closes)
+      .toEqual([{ date: '2026-01-05', price: 11 }, { date: '2026-01-06', price: 12 }]);
+    expect(() => parseChart({ chart: { result: null, error: { description: 'No data found' } } }, 404)).toThrow('No data found');
+  });
+});
+
+it('uploads, previews and commits over HTTP', async () => {
+  const f = new FormData();
+  f.append('file', new Blob(['Date,Description,Amount\n2026-01-01,Shop,-5\n']), 'My Checking.csv');
+  const res = new Response(f);
+  const r = await app.inject({ method: 'POST', url: '/api/imports', headers: { ...auth, 'content-type': res.headers.get('content-type')! }, payload: Buffer.from(await res.arrayBuffer()) });
+  expect(r.statusCode).toBe(200);
+  const p = r.json();
+  expect((await call('POST', `/api/imports/${p.id}/commit`, { accounts: { 'My Checking': { create: { name: 'Main', kind: 'checking' } } } })).body).toEqual({ transactions: 1, positions: 0, balances: 0 });
+  expect((await call('GET', '/api/imports')).body[0]).toMatchObject({ filename: 'My Checking.csv', status: 'done' });
+  expect((await call('POST', `/api/imports/${p.id}/undo`, {})).code).toBe(200);
+});

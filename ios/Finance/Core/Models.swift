@@ -1,0 +1,118 @@
+import Foundation
+
+// What the server sends. Money is in cents, and debts are negative.
+
+enum Basis: String, Codable, CaseIterable, Identifiable {
+    case investments, net
+    var id: Self { self }
+    var label: String { self == .net ? "Net worth" : "Investments" }
+}
+
+enum AccountGroup: String, CaseIterable, Identifiable {
+    case investments, property, cash, debt
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .investments: "Investments"
+        case .property: "Property"
+        case .cash: "Cash"
+        case .debt: "Debts"
+        }
+    }
+}
+
+struct SessionInfo: Decodable { let setup: Bool; let authed: Bool }
+struct SignedIn: Decodable { let token: String }
+struct Done: Decodable {}
+struct ServerError: Decodable { let error: String }
+
+struct Account: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let kind: String
+    let closed: Bool
+    let group: String
+    let cents: Int?
+    let asOf: String?
+
+    static let kinds = [
+        "checking": "Checking", "savings": "Savings", "cash": "Cash", "brokerage": "Brokerage", "retirement": "Retirement", "hsa": "HSA", "crypto": "Crypto",
+        "property": "Home or property", "vehicle": "Vehicle", "other_asset": "Other asset", "credit_card": "Credit card", "loan": "Loan", "mortgage": "Mortgage",
+    ]
+    var kindLabel: String { Self.kinds[kind] ?? kind }
+    var isDebt: Bool { group == AccountGroup.debt.rawValue }
+    /// The amount as people say it: what you owe on a debt is a plain number.
+    var shown: Int? { isDebt ? cents.map { -$0 } : cents }
+    func isStale(now: Date = .now) -> Bool {
+        guard let asOf, let d = Day.date(asOf) else { return false }
+        return now.timeIntervalSince(d) > 45 * 86400
+    }
+}
+
+struct Overview: Decodable {
+    struct Point: Decodable, Identifiable { let date: String; let net: Int; let assets: Int; let debts: Int; var id: String { date } }
+    struct Change: Decodable, Identifiable { let label: String; let cents: Int; let pct: Double?; let newAccounts: Int; var id: String { label } }
+    struct Goal: Decodable, Identifiable { let id: Int; let name: String; let cents: Int; let basis: Basis; let current: Int }
+    let net: Int
+    let assets: Int
+    let debts: Int
+    let byGroup: [String: Int]
+    let accounts: [Account]
+    let series: [Point]
+    let changes: [Change]
+    let goals: [Goal]
+
+    func accounts(in g: AccountGroup) -> [Account] {
+        accounts.filter { !$0.closed && $0.group == g.rawValue }.sorted { abs($0.cents ?? 0) > abs($1.cents ?? 0) }
+    }
+    func total(_ g: AccountGroup) -> Int { (byGroup[g.rawValue] ?? 0) * (g == .debt ? -1 : 1) }
+}
+
+struct AccountDetail: Decodable {
+    struct Position: Decodable, Identifiable { let id: Int; let key: String; let symbol: String; let name: String; let quantity: Double; let cents: Int; let current: Double? }
+    struct Balance: Decodable, Identifiable { let id: Int; let date: String; let cents: Int }
+    struct Transaction: Decodable, Identifiable { let id: Int; let date: String; let cents: Int; let payee: String; let memo: String; let category: String }
+    let account: Account
+    let positions: [Position]?
+    let balances: [Balance]
+    let transactions: [Transaction]
+    let transactionCount: Int
+
+    private enum Keys: String, CodingKey { case positions, balances, transactions, transactionCount }
+    init(from decoder: Decoder) throws {
+        account = try Account(from: decoder)
+        let c = try decoder.container(keyedBy: Keys.self)
+        positions = try c.decodeIfPresent([Position].self, forKey: .positions)
+        balances = try c.decode([Balance].self, forKey: .balances)
+        transactions = try c.decode([Transaction].self, forKey: .transactions)
+        transactionCount = try c.decode(Int.self, forKey: .transactionCount)
+    }
+}
+
+struct Holdings: Decodable {
+    struct Place: Decodable { let id: Int; let name: String }
+    struct Holding: Decodable, Identifiable {
+        let key: String
+        let symbol: String
+        let name: String
+        let quantity: Double
+        let cents: Int
+        let costCents: Int
+        let costKnown: Bool
+        let price: Double?
+        let priceDate: String?
+        let accounts: [Place]
+        var id: String { key }
+        var gain: Int? { costKnown && costCents > 0 ? cents - costCents : nil }
+    }
+    struct Failure: Decodable { let key: String; let reason: String }
+    struct Refresh: Decodable { let at: String; let failed: [Failure] }
+    struct Quotes: Decodable { let enabled: Bool; let last: Refresh? }
+    let holdings: [Holding]
+    let unlistedCents: Int
+    let quotes: Quotes
+    var total: Int { holdings.reduce(unlistedCents) { $0 + $1.cents } }
+}
+
+struct NewBalance: Encodable { let cents: Int; let date: String }
+struct Credentials: Encodable { let password: String }

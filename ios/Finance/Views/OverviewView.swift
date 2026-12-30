@@ -1,0 +1,111 @@
+import Charts
+import SwiftUI
+
+struct OverviewView: View {
+    @AppStorage("range") private var range = "1y"
+    static let ranges = [("1m", "1M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("5y", "5Y"), ("all", "All")]
+
+    var body: some View {
+        Loaded<Overview, _>(path: "/overview?range=\(range)") { o in
+            if o.accounts.isEmpty {
+                Section { Text("Nothing here yet. Import a file or add an account in the web app, and it will show up here.").foregroundStyle(.secondary) }
+            } else {
+                Section { NetWorthCard(o: o, range: $range) }.listRowSeparator(.hidden)
+                if !o.goals.isEmpty {
+                    Section("Goals") { ForEach(o.goals) { g in
+                        VStack(alignment: .leading, spacing: 6) {
+                            AmountRow(amount: percent(Double(g.current) / Double(g.cents))) { Text(g.name).fontWeight(.medium) }
+                            Meter(value: Double(g.current) / Double(g.cents))
+                            Text("\(Money.whole(g.current)) of \(Money.whole(g.cents)) in \(g.basis.label.lowercased())").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } }
+                }
+                ForEach(AccountGroup.allCases) { g in
+                    let list = o.accounts(in: g)
+                    if !list.isEmpty {
+                        Section {
+                            ForEach(list) { a in NavigationLink(value: a) { AccountRow(a: a) } }
+                        } header: {
+                            HStack { Circle().fill(g.color).frame(width: 9, height: 9).accessibilityHidden(true); Text(g.label); Spacer(); Text(Money.whole(o.total(g))).monospacedDigit() }
+                        }
+                    }
+                }
+                let closed = o.accounts.filter(\.closed)
+                if !closed.isEmpty { Section { DisclosureGroup("Closed accounts") { ForEach(closed) { a in NavigationLink(value: a) { AccountRow(a: a) } } } } }
+            }
+        }
+        .navigationTitle("Overview")
+        .navigationDestination(for: Account.self) { AccountView(account: $0) }
+    }
+}
+
+private struct AccountRow: View {
+    let a: Account
+    var body: some View {
+        AmountRow(amount: Money.whole(a.shown)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(a.name)
+                Text(a.asOf == nil ? "\(a.kindLabel) · no balance yet" : a.isStale() ? "Needs an update · \(Day.label(a.asOf))" : "\(a.kindLabel) · \(Day.label(a.asOf))")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct NetWorthCard: View {
+    let o: Overview
+    @Binding var range: String
+    @State private var picked: Date?
+
+    private var points: [(date: Date, point: Overview.Point)] { o.series.compactMap { p in Day.date(p.date).map { ($0, p) } } }
+    private var current: Overview.Point? {
+        guard let picked else { return nil }
+        return points.min { abs($0.date.timeIntervalSince(picked)) < abs($1.date.timeIntervalSince(picked)) }?.point
+    }
+
+    var body: some View {
+        let at = current
+        VStack(alignment: .leading, spacing: 10) {
+            Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net))
+            HStack(spacing: 24) {
+                stat("Assets", Money.whole(at?.assets ?? o.assets))
+                stat("Debts", Money.whole(-(at?.debts ?? o.debts)))
+            }
+        }
+        chart
+        Picker("Time range", selection: $range) { ForEach(OverviewView.ranges, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented)
+        ForEach(o.changes) { c in
+            VStack(alignment: .leading, spacing: 2) {
+                AmountRow(amount: "\(c.cents < 0 ? "▼" : "▲") \(Money.signed(c.cents))\(c.pct.map { " (\(percent($0)))" } ?? "")", color: c.cents < 0 ? .down : .up) { Text(c.label) }
+                if c.newAccounts > 0 { Text("Includes \(c.newAccounts) account\(c.newAccounts > 1 ? "s" : "") with no balance before then").font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ amount: String) -> some View {
+        VStack(alignment: .leading) { Text(label).font(.footnote).foregroundStyle(.secondary); Text(amount).fontWeight(.semibold).monospacedDigit() }
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var chart: some View {
+        if points.count < 2 {
+            Text("One day of data in this range so far.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
+        } else {
+            Chart {
+                ForEach(points, id: \.point.id) { p in
+                    AreaMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(Color.c1.opacity(0.1))
+                    LineMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(Color.c1).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
+                if let c = current, let d = Day.date(c.date) {
+                    RuleMark(x: .value("Date", d)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1))
+                    PointMark(x: .value("Date", d), y: .value("Net worth", c.net.dollars)).foregroundStyle(Color.c1).symbolSize(70)
+                }
+            }
+            .scrubbing($picked)
+            .chartXScale(domain: points.first!.date...points.last!.date)
+            .moneyAxis()
+            .frame(height: 210)
+            .accessibilityLabel("Net worth from \(Day.label(o.series.first?.date)) to \(Day.label(o.series.last?.date)), now \(Money.whole(o.net))")
+        }
+    }
+}

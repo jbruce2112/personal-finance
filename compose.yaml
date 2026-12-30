@@ -1,0 +1,15 @@
+services:
+  finance:
+    image: ghcr.io/jbruce2112/personal-finance:latest
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8080:8080"
+    environment:
+      # Decides when "today" starts. Use your own, such as America/Chicago.
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - finance-data:/data
+volumes:
+  finance-data:

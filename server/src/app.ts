@@ -1,0 +1,318 @@
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { Backups } from './backups.js';
+import { cashRoutes } from './cash.js';
+import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
+import { body, HttpError } from './http.js';
+import { buildPreview, commitImport, undoImport, type ImportOptions } from './import/pipeline.js';
+import { ImportError } from './import/types.js';
+import { isoDate, today } from './import/values.js';
+import { planRoutes } from './plans.js';
+import { refreshPrices, quoteSymbol, yahoo, type QuoteSource, type RefreshResult, type Security } from './prices.js';
+import { Valuer } from './valuation.js';
+
+const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+const SESSION_DAYS = 90;
+const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
+const kind = { type: 'string', enum: Object.keys(KINDS) } as const;
+
+export interface AppOptions { db: Db; backups?: Backups; webDir?: string; quotes?: QuoteSource; logger?: boolean; password?: string }
+
+export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, password }: AppOptions): FastifyInstance {
+  const app = Fastify({ logger, bodyLimit: 5 * 1024 * 1024 });
+  app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
+
+  // ---- Sign in ----
+  const makeHash = (pw: string) => { const salt = randomBytes(16); return `${salt.toString('hex')}:${scryptSync(pw, salt, 32).toString('hex')}`; };
+  const check = (pw: string, stored: string) => { const [s, h] = stored.split(':'); return timingSafeEqual(scryptSync(pw, Buffer.from(s, 'hex'), 32), Buffer.from(h, 'hex')); };
+  if (password) {
+    const cur = getSetting<string | null>(db, 'password', null);
+    if (!cur || !check(password, cur)) { setSetting(db, 'password', makeHash(password)); db.prepare('DELETE FROM sessions').run(); }
+  }
+  const token = (req: FastifyRequest) => /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? /(?:^|;\s*)pf_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+  const authed = (req: FastifyRequest) => {
+    const t = token(req);
+    return !!t && !!db.prepare('SELECT 1 FROM sessions WHERE token_hash = ? AND expires > ?').get(hash(t), Date.now());
+  };
+  const signIn = (reply: FastifyReply) => {
+    const t = randomBytes(32).toString('base64url');
+    db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
+    db.prepare('INSERT INTO sessions VALUES (?, ?)').run(hash(t), Date.now() + SESSION_DAYS * 864e5);
+    reply.header('set-cookie', `pf_session=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`);
+    return { token: t };
+  };
+  let failures = 0, lockedUntil = 0;
+
+  const OPEN = new Set(['/api/session', '/api/setup', '/api/login', '/api/health']);
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
+      .header('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+    const path = req.url.split('?')[0];
+    if (path.startsWith('/api/')) {
+      reply.header('cache-control', 'no-store');
+      if (!OPEN.has(path) && !authed(req)) throw new HttpError(401, 'Please sign in.');
+    }
+  });
+  app.setErrorHandler((e: any, _req, reply) => {
+    const code = e instanceof ImportError ? 422 : (e.statusCode ?? 500);
+    if (code >= 500) app.log.error(e);
+    reply.code(code).send({ error: e.code === 'FST_REQ_FILE_TOO_LARGE' ? 'The file is larger than 25 MB.' : code >= 500 ? 'Something went wrong on the server. The log has details.' : e.message });
+  });
+
+  app.get('/api/health', async () => { db.prepare('SELECT 1').get(); return { ok: true }; });
+  app.get('/api/session', async (req) => ({ setup: !getSetting(db, 'password', null), authed: authed(req) }));
+  app.post('/api/setup', body({ password: { type: 'string', minLength: 8, maxLength: 200 } }, ['password']), async (req, reply) => {
+    if (getSetting(db, 'password', null)) throw new HttpError(409, 'A password is already set.');
+    setSetting(db, 'password', makeHash((req.body as any).password));
+    return signIn(reply);
+  });
+  app.post('/api/login', body({ password: { type: 'string', maxLength: 200 } }, ['password']), async (req, reply) => {
+    if (Date.now() < lockedUntil) throw new HttpError(429, 'Too many tries. Wait a minute and try again.');
+    const stored = getSetting<string | null>(db, 'password', null);
+    if (!stored || !check((req.body as any).password, stored)) {
+      if (++failures >= 8) { lockedUntil = Date.now() + 60_000; failures = 0; }
+      throw new HttpError(401, 'That password isn’t right.');
+    }
+    failures = 0;
+    return signIn(reply);
+  });
+  app.post('/api/logout', async (req, reply) => {
+    const t = token(req);
+    if (t) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash(t));
+    reply.header('set-cookie', 'pf_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+    return { ok: true };
+  });
+
+  // ---- Overview ----
+  const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => ({ ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: v.asOf(l), hasPositions: !!v.positions(l, d) });
+  const back = (d: string, months: number) => {
+    const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 - months, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(last, +d.slice(8)))!;
+  };
+  app.get('/api/overview', async (req) => {
+    const range = (req.query as any).range ?? 'all', now = today(), v = new Valuer(db);
+    const current = v.totals(now);
+    const from = ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? '1900-01-01';
+    const series = v.changeDates(from, now).map((d) => v.totals(d)).filter((t) => t.known);
+    const known = v.changeDates('1900-01-01', now, Infinity);
+    const change = (label: string, d: string, slack: number) => {
+      // Without a figure from around that day, "1 month" would really be comparing with something much older.
+      const nearest = known.filter((x) => x <= d).at(-1);
+      if (!nearest || Date.parse(d) - Date.parse(nearest) > slack * 864e5) return null;
+      const then = v.totals(d);
+      // Adding an old account today isn't growth, so say how many accounts the earlier figure lacks.
+      return then.known ? { label, since: d, cents: current.net - then.net, pct: then.net > 0 ? (current.net - then.net) / then.net : null, newAccounts: current.known - then.known } : null;
+    };
+    return {
+      ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => summarize(v, l, now)), series,
+      changes: [change('1 month', back(now, 1), 10), change('This year', `${+now.slice(0, 4) - 1}-12-31`, 31), change('1 year', back(now, 12), 45)].filter(Boolean),
+      goals: (db.prepare('SELECT id, name, cents, basis, year FROM goals ORDER BY id').all() as { cents: number; basis: 'net' | 'investments' }[]).map((g) => ({ ...g, current: current[g.basis] })),
+    };
+  });
+
+  // ---- Accounts ----
+  const need = (id: unknown) => {
+    const a = db.prepare('SELECT * FROM accounts WHERE id = ?').get(Number(id)) as { id: number; kind: Kind } | undefined;
+    if (!a) throw new HttpError(404, 'That account no longer exists.');
+    return a;
+  };
+  const cents = { type: 'integer', minimum: -1e14, maximum: 1e14 };
+  const notFuture = (d: string) => { if (!isoDate(+d.slice(0, 4), +d.slice(5, 7), +d.slice(8)) || d > today()) throw new HttpError(400, 'Choose a date that isn’t in the future.'); return d; };
+  app.post('/api/accounts', body({ name: { type: 'string', minLength: 1, maxLength: 100 }, institution: { type: 'string', maxLength: 100 }, kind, cents, date }, ['name', 'kind']), async (req) => {
+    const b = req.body as any;
+    if (b.date) notFuture(b.date);
+    return db.transaction(() => {
+      const id = Number(db.prepare('INSERT INTO accounts (name, institution, kind) VALUES (?, ?, ?)').run(b.name.trim(), b.institution ?? '', b.kind).lastInsertRowid);
+      if (b.cents !== undefined) db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(id, b.date ?? today(), b.cents);
+      return { id };
+    })();
+  });
+  /** An amount entered under the wrong type has the wrong sign: 10,000 on a loan means owed, and is stored negative. */
+  const turnAround = (id: number, debt: boolean) => {
+    const n = db.prepare('SELECT total(cents > 0) pos, total(cents < 0) neg FROM balances WHERE account_id = ?').get(id) as { pos: number; neg: number };
+    if (debt ? n.pos > n.neg : n.neg > n.pos) db.prepare('UPDATE balances SET cents = -cents WHERE account_id = ?').run(id);
+    // How a file's signs were read depended on the type, so work it out afresh next time.
+    db.prepare('DELETE FROM import_signs WHERE account_id = ?').run(id);
+  };
+  app.patch('/api/accounts/:id', body({ name: { type: 'string', minLength: 1, maxLength: 100 }, institution: { type: 'string', maxLength: 100 }, kind, closed: { type: 'boolean' } }), async (req) => {
+    const a = need((req.params as any).id), b = req.body as any;
+    db.transaction(() => {
+      for (const k of ['name', 'institution', 'kind', 'closed']) if (b[k] !== undefined) db.prepare(`UPDATE accounts SET ${k} = ? WHERE id = ?`).run(typeof b[k] === 'boolean' ? +b[k] : b[k], a.id);
+      if (b.kind && isDebt(b.kind) !== isDebt(a.kind)) turnAround(a.id, isDebt(b.kind));
+    })();
+    return { ok: true };
+  });
+  app.delete('/api/accounts/:id', async (req) => {
+    const { id } = need((req.params as any).id);
+    db.transaction(() => { db.prepare('DELETE FROM accounts WHERE id = ?').run(id); prunePlans(db); })();
+    return { ok: true };
+  });
+  app.get('/api/accounts/:id', async (req) => {
+    const a = need((req.params as any).id), now = today(), v = new Valuer(db), l = v.accounts.find((x) => x.account.id === a.id)!;
+    const offset = Math.max(0, Number((req.query as any).offset) || 0);
+    return {
+      ...summarize(v, l, now),
+      positions: v.positions(l, now)?.rows.map((p) => ({ ...p, cents: v.positionCents(p, now), current: p.key === 'CASH' ? 1 : (v.price(p.key, now)?.price ?? p.price) })) ?? null,
+      balances: db.prepare('SELECT id, date, cents, import_id FROM balances WHERE account_id = ? ORDER BY date DESC, id DESC LIMIT 200').all(a.id),
+      transactions: db.prepare('SELECT id, date, cents, payee, memo, category FROM transactions WHERE account_id = ? ORDER BY date DESC, id DESC LIMIT 100 OFFSET ?').all(a.id, offset),
+      transactionCount: (db.prepare('SELECT count(*) n FROM transactions WHERE account_id = ?').get(a.id) as { n: number }).n,
+    };
+  });
+  app.post('/api/accounts/:id/balances', body({ cents, date }, ['cents']), async (req) => {
+    const a = need((req.params as any).id), b = req.body as any;
+    db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(a.id, notFuture(b.date ?? today()), b.cents);
+    return { ok: true };
+  });
+  app.delete('/api/balances/:id', async (req) => { db.prepare('DELETE FROM balances WHERE id = ?').run(Number((req.params as any).id)); return { ok: true }; });
+  /** Saves the whole list of holdings, as of today by default. Earlier lists stay as history. */
+  app.put('/api/accounts/:id/positions', body({
+    date,
+    positions: { type: 'array', maxItems: 2000, items: { type: 'object', additionalProperties: false, required: ['symbol', 'quantity'], properties: { symbol: { type: 'string', maxLength: 60 }, name: { type: 'string', maxLength: 200 }, quantity: { type: 'number' }, price: { type: ['number', 'null'], minimum: 0 } } } },
+  }, ['positions']), async (req) => {
+    const a = need((req.params as any).id), b = req.body as any, d = notFuture(b.date ?? today());
+    if (!isInvestment(a.kind)) throw new HttpError(400, 'Only investment accounts have holdings.');
+    const v = new Valuer(db), prev = v.positions(v.accounts.find((x) => x.account.id === a.id)!, d)?.rows ?? [];
+    db.transaction(() => {
+      const set = db.prepare('INSERT INTO position_sets (account_id, date) VALUES (?, ?)').run(a.id, d).lastInsertRowid;
+      for (const p of b.positions) {
+        const name = (p.name ?? '').trim(), key = securityKey(p.symbol, name, a.kind), old = prev.find((x) => x.key === key);
+        if (key === 'N:') throw new HttpError(400, 'Every holding needs a ticker or a name.');
+        const price = p.price ?? v.price(key, d)?.price ?? old?.price ?? null;
+        db.prepare('INSERT INTO positions (set_id, key, symbol, name, quantity, price, factor, cost_cents) VALUES (?,?,?,?,?,?,?,?)')
+          .run(set, key, p.symbol.trim(), name, p.quantity, price, old?.factor ?? 1, old && old.quantity === p.quantity ? old.cost_cents : null);
+        if (p.price != null && key !== 'CASH') db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(key, d, p.price);
+      }
+    })();
+    return { ok: true };
+  });
+
+  planRoutes(app, db);
+  cashRoutes(app, db);
+
+  // ---- Holdings and prices ----
+  app.get('/api/holdings', async () => {
+    const now = today(), v = new Valuer(db), out = new Map<string, any>();
+    const secs = new Map((db.prepare('SELECT * FROM securities').all() as Security[]).map((s) => [s.key, s]));
+    let other = 0;
+    for (const l of v.accounts) {
+      if (!isInvestment(l.account.kind)) continue;
+      const cur = v.positions(l, now);
+      if (!cur) { other += v.value(l, now) ?? 0; continue; }
+      for (const p of cur.rows) {
+        const c = v.positionCents(p, now), pr = v.price(p.key, now), s = secs.get(p.key);
+        const h = out.get(p.key) ?? {
+          key: p.key, symbol: p.symbol, name: p.name, quantity: 0, cents: 0, costCents: 0, costKnown: true, price: p.key === 'CASH' ? 1 : (pr?.price ?? p.price), priceDate: pr?.date ?? null,
+          quoteSymbol: p.key === 'CASH' ? null : quoteSymbol(p.key, s), custom: s?.quote_symbol != null,
+          proxy: s?.proxy_symbol ? { symbol: s.proxy_symbol, nav: s.proxy_nav, date: s.proxy_date } : null, accounts: [],
+        };
+        h.quantity += p.quantity;
+        h.cents += c;
+        h.name ||= p.name;
+        if (p.cost_cents === null) h.costKnown = false; else h.costCents += p.cost_cents;
+        h.accounts.push({ id: l.account.id, name: l.account.name, quantity: p.quantity, cents: c });
+        out.set(p.key, h);
+      }
+    }
+    return {
+      holdings: [...out.values()].sort((a, b) => b.cents - a.cents), unlistedCents: other,
+      quotes: { enabled: getSetting(db, 'quotes', false), last: getSetting<RefreshResult | null>(db, 'lastRefresh', null) },
+    };
+  });
+  app.put('/api/securities', body({
+    key: { type: 'string', maxLength: 200 }, quoteSymbol: { type: ['string', 'null'], maxLength: 20, pattern: '^[A-Za-z0-9.\\-^=]*$' },
+    proxy: { type: ['object', 'null'], additionalProperties: false, required: ['symbol', 'nav', 'date'], properties: { symbol: { type: 'string', pattern: '^[A-Za-z0-9.\\-^=]{1,20}$' }, nav: { type: 'number', exclusiveMinimum: 0 }, date } },
+    price: { type: 'number', exclusiveMinimum: 0 },
+  }, ['key']), async (req) => {
+    const b = req.body as any;
+    db.transaction(() => {
+      if (b.proxy) notFuture(b.proxy.date);
+      db.prepare('INSERT OR REPLACE INTO securities VALUES (?, ?, ?, ?, ?)').run(b.key, b.quoteSymbol?.toUpperCase() ?? null, b.proxy?.symbol.toUpperCase() ?? null, b.proxy?.nav ?? null, b.proxy?.date ?? null);
+      // Prices fetched under the old rule no longer apply.
+      db.prepare("DELETE FROM prices WHERE key = ? AND source = 'quote'").run(b.key);
+      db.prepare('DELETE FROM splits WHERE key = ?').run(b.key);
+      if (b.price) db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(b.key, today(), b.price);
+      if (b.proxy) db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(b.key, b.proxy.date, b.proxy.nav);
+    })();
+    return { ok: true };
+  });
+  let running: Promise<RefreshResult> | null = null;
+  const refresh = () => (running ??= refreshPrices(db, quotes).then((r) => { setSetting(db, 'lastRefresh', r); return r; }).finally(() => { running = null; }));
+  app.post('/api/prices/refresh', async () => {
+    if (!getSetting(db, 'quotes', false)) throw new HttpError(409, 'Turn on automatic prices first.');
+    return refresh();
+  });
+  app.decorate('refreshIfEnabled', async () => { if (getSetting(db, 'quotes', false)) await refresh(); });
+
+  // ---- Settings ----
+  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), lastBackup: getSetting(db, 'lastBackup', null) }));
+  app.put('/api/settings', body({
+    quotes: { type: 'boolean' },
+    birthYear: { type: ['integer', 'null'], minimum: 1900, maximum: 2100 },
+  }), async (req) => {
+    const b = req.body as any;
+    for (const k of ['quotes', 'birthYear']) if (b[k] !== undefined) setSetting(db, k, b[k]);
+    return { ok: true };
+  });
+  app.get('/api/backup', async (_req, reply) => {
+    const dir = await mkdtemp(join(tmpdir(), 'pf-')), f = join(dir, 'b.db');
+    try {
+      await db.backup(f);
+      return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="personal-finance-${today()}.db"`).send(await readFile(f));
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
+  app.get('/api/backups', async () => ({ failed: backups?.failed ?? false, copies: backups?.list() ?? [] }));
+  app.get('/api/backups/:name', async (req, reply) => {
+    const { name } = req.params as { name: string }, f = backups?.path(name);
+    if (!f) throw new HttpError(404, 'That backup no longer exists.');
+    return reply.header('content-type', 'application/octet-stream').header('content-disposition', `attachment; filename="${name}"`).send(createReadStream(f));
+  });
+
+  // ---- Imports ----
+  app.post('/api/imports', async (req) => {
+    const f = await req.file();
+    if (!f) throw new HttpError(400, 'Choose a file to import.');
+    const buf = await f.toBuffer();
+    db.prepare("DELETE FROM imports WHERE status = 'pending' AND created_at < datetime('now', '-1 day')").run();
+    const id = Number(db.prepare("INSERT INTO imports (filename, sha256, format, status, raw) VALUES (?, ?, '', 'pending', ?)").run(f.filename.slice(0, 255), createHash('sha256').update(buf).digest('hex'), buf).lastInsertRowid);
+    try {
+      const p = await buildPreview(db, id);
+      db.prepare('UPDATE imports SET format = ? WHERE id = ?').run(p.format, id);
+      return p;
+    } catch (e) {
+      db.prepare('DELETE FROM imports WHERE id = ?').run(id);
+      throw e;
+    }
+  });
+  const importBody = { schema: { body: { type: 'object', additionalProperties: false, properties: {
+    sections: { type: 'object', additionalProperties: { type: 'object', additionalProperties: false, properties: {
+      skip: { type: 'boolean' }, kind: { type: 'string', enum: ['transactions', 'positions', 'balances'] }, dateOrder: { type: 'string', enum: ['mdy', 'dmy', 'ymd'] }, positionsDate: date,
+      mapping: { type: 'object', additionalProperties: { type: 'integer', minimum: 0, maximum: 1000 } } } } },
+    accounts: { type: 'object', additionalProperties: { type: 'object', additionalProperties: false, minProperties: 1, maxProperties: 1, properties: {
+      accountId: { type: 'integer' }, skip: { type: 'boolean', const: true }, create: { type: 'object', additionalProperties: false, required: ['name', 'kind'], properties: { name: { type: 'string', minLength: 1, maxLength: 100 }, kind } } } } },
+    signs: { type: 'object', additionalProperties: { type: 'string', enum: ['auto', 'normal', 'flipped'] } },
+    include: { type: 'array', items: { type: 'string' } }, exclude: { type: 'array', items: { type: 'string' } },
+  } } } };
+  app.post('/api/imports/:id/preview', importBody, async (req) => buildPreview(db, Number((req.params as any).id), req.body as ImportOptions));
+  app.post('/api/imports/:id/commit', importBody, async (req) => {
+    const r = await commitImport(db, Number((req.params as any).id), req.body as ImportOptions);
+    if (r.positions && getSetting(db, 'quotes', false)) refresh().catch((e) => app.log.error(e));
+    return r;
+  });
+  app.post('/api/imports/:id/undo', async (req) => { undoImport(db, Number((req.params as any).id)); return { ok: true }; });
+  app.delete('/api/imports/:id', async (req) => { db.prepare("DELETE FROM imports WHERE id = ? AND status = 'pending'").run(Number((req.params as any).id)); return { ok: true }; });
+  app.get('/api/imports', async () => (db.prepare("SELECT id, filename, format, status, summary, committed_at FROM imports WHERE status != 'pending' ORDER BY id DESC LIMIT 100").all() as any[]).map((r) => ({ ...r, summary: JSON.parse(r.summary) })));
+
+  // ---- Web app ----
+  if (webDir && existsSync(webDir)) {
+    app.register(fastifyStatic, { root: webDir });
+    app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') || req.method !== 'GET' ? reply.code(404).send({ error: 'Not found' }) : reply.sendFile('index.html')));
+  }
+  return app;
+}
