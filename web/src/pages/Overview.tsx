@@ -38,14 +38,15 @@ export function Overview() {
           {!o.goals.length && <p className="muted">Pick a target for your net worth or investments to track progress here.</p>}
         </Card>
       </div>
-      <Card title="Accounts" action={<button onClick={() => setAdding(true)}>Add account</button>}>
+      <section className="accounts">
+        <header><h2>Accounts</h2><button onClick={() => setAdding(true)}>Add account</button></header>
         {GROUPS.map((g) => {
           const list = open.filter((a: any) => a.group === g.id).sort((a: any, b: any) => Math.abs(b.cents ?? 0) - Math.abs(a.cents ?? 0));
-          return list.length > 0 && <div key={g.id} className="group"><h3><i style={{ background: g.color }} />{g.label}<span>{money(isDebt(list[0].kind) ? -o.byGroup.debt : o.byGroup[g.id])}</span></h3>
-            <ul className="list">{list.map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span><b>{a.name}</b><small className="muted">{KINDS[a.kind]} · {a.asOf ? `as of ${day(a.asOf)}` : 'no balance yet, so it isn’t counted'}{a.asOf && Date.parse(todayIso()) - Date.parse(a.asOf) > 45 * 864e5 && <em className="stale"> · needs an update</em>}</small></span><span>{money(a.cents === null ? null : isDebt(a.kind) ? -a.cents : a.cents)}</span></a></li>)}</ul></div>;
+          return list.length > 0 && <Card key={g.id} className="group"><h3><i style={{ background: g.color }} />{g.label}<span>{money(isDebt(list[0].kind) ? -o.byGroup.debt : o.byGroup[g.id])}</span></h3>
+            <ul className="list">{list.map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span><b>{a.name}</b><small className="muted">{KINDS[a.kind]} · {a.asOf ? `as of ${day(a.asOf)}` : 'no balance yet, so it isn’t counted'}{a.asOf && Date.parse(todayIso()) - Date.parse(a.asOf) > 45 * 864e5 && <em className="stale"> · needs an update</em>}</small></span><span>{money(a.cents === null ? null : isDebt(a.kind) ? -a.cents : a.cents)}</span></a></li>)}</ul></Card>;
         })}
-        {o.accounts.some((a: any) => a.closed) && <details><summary>Closed accounts</summary><ul className="list">{o.accounts.filter((a: any) => a.closed).map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span>{a.name}</span><span>{money(a.cents)}</span></a></li>)}</ul></details>}
-      </Card>
+        {o.accounts.some((a: any) => a.closed) && <Card><details><summary>Closed accounts</summary><ul className="list">{o.accounts.filter((a: any) => a.closed).map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span>{a.name}</span><span>{money(a.cents)}</span></a></li>)}</ul></details></Card>}
+      </section>
       {add}
     </>
   );
