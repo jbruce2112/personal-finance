@@ -250,16 +250,19 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
     db.transaction(() => {
       if (b.proxy) notFuture(b.proxy.date);
       db.prepare('INSERT OR REPLACE INTO securities VALUES (?, ?, ?, ?, ?)').run(b.key, b.quoteSymbol?.toUpperCase() ?? null, b.proxy?.symbol.toUpperCase() ?? null, b.proxy?.nav ?? null, b.proxy?.date ?? null);
-      // Prices fetched under the old rule no longer apply.
-      db.prepare("DELETE FROM prices WHERE key = ? AND source = 'quote'").run(b.key);
-      db.prepare('DELETE FROM splits WHERE key = ?').run(b.key);
+      // Prices fetched under the old rule stay until the new one has some, so a failed lookup can't lower the value.
+      if (b.price) db.prepare("DELETE FROM prices WHERE key = ? AND source IN ('quote', 'old-quote')").run(b.key);
+      else db.prepare("UPDATE prices SET source = 'old-quote' WHERE key = ? AND source = 'quote'").run(b.key);
       if (b.price) db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(b.key, today(), b.price);
       if (b.proxy) db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(b.key, b.proxy.date, b.proxy.nav);
     })();
+    again = !!running;
     return { ok: true };
   });
-  let running: Promise<RefreshResult> | null = null;
-  const refresh = () => (running ??= refreshPrices(db, quotes).then((r) => { setSetting(db, 'lastRefresh', r); return r; }).finally(() => { running = null; }));
+  /** `again`: a price source changed while prices were being fetched, so that round may have missed it. */
+  let running: Promise<RefreshResult> | null = null, again = false;
+  const fetchAll = async () => { let r; do { again = false; r = await refreshPrices(db, quotes); } while (again); return r; };
+  const refresh = () => (running ??= fetchAll().then((r) => { setSetting(db, 'lastRefresh', r); return r; }).finally(() => { running = null; }));
   app.post('/api/prices/refresh', async () => {
     if (!getSetting(db, 'quotes', false)) throw new HttpError(409, 'Turn on automatic prices first.');
     return refresh();

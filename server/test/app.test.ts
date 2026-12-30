@@ -141,3 +141,32 @@ it('compresses long answers for clients that take it', async () => {
   expect(small.headers['content-encoding']).toBe('gzip');
   expect(gunzipSync(small.rawPayload).toString()).toBe(plain.body);
 });
+
+it('keeps the old prices and splits until a new source has answered', async () => {
+  const { id } = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).body;
+  await call('PUT', `/api/accounts/${id}/positions`, { date: '2026-01-05', positions: [{ symbol: 'ACME', quantity: 10, price: 90 }] });
+  const split = { date: '2026-01-10', ratio: 3 }, value = () => new Valuer(db).totals(today()).net;
+  await refreshPrices(db, async () => ({ currency: 'USD', splits: [split], closes: [{ date: '2026-01-05', price: 30 }, { date: '2026-01-12', price: 40 }] }));
+  expect(value()).toBe(120000);
+  await call('PUT', '/api/securities', { key: 'S:ACME', quoteSymbol: 'ACME.X' });
+  await refreshPrices(db, quote({}));
+  expect(value()).toBe(120000);
+  await refreshPrices(db, quote({ 'ACME.X': [['2026-01-07', 50]] }));
+  expect(value()).toBe(50000);
+  expect(db.prepare("SELECT count(*) n FROM prices WHERE source = 'old-quote'").get()).toEqual({ n: 0 });
+});
+it('fetches again when a source changes during a refresh', async () => {
+  const { id } = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).body;
+  await call('PUT', `/api/accounts/${id}/positions`, { date: '2026-01-05', positions: [{ symbol: 'ACME', quantity: 1, price: 10 }] });
+  let release = () => {};
+  const asked: string[] = [], slow = buildApp({ db, quotes: async (s) => { asked.push(s); if (s === 'ACME') await new Promise<void>((r) => { release = r; }); return { currency: 'USD', closes: [{ date: '2026-01-06', price: s === 'ACME' ? 11 : 99 }] }; } });
+  const go = (method: any, url: string, payload: any) => slow.inject({ method, url, payload, headers: auth });
+  await go('PUT', '/api/settings', { quotes: true });
+  const first = go('POST', '/api/prices/refresh', {}).then((r) => r.statusCode);
+  while (!asked.length) await new Promise((r) => setTimeout(r, 1));
+  await go('PUT', '/api/securities', { key: 'S:ACME', quoteSymbol: 'OTHER' });
+  release();
+  expect(await first).toBe(200);
+  expect(asked).toEqual(['ACME', 'OTHER']);
+  expect(new Valuer(db).totals(today()).net).toBe(9900);
+});

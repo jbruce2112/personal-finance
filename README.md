@@ -104,7 +104,7 @@ Changes show straight away and are kept only when you save. **Save to a file** w
 
 - **Lowest point.** The top of the page shows the lowest balance in the year (for this year, the lowest still ahead) and warns when it falls below your cushion.
 - **Same day.** Money in counts first, then loan payments, then money out.
-- **Stock vests** use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
+- **Stock vests** follow stock splits, and use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
 - **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was.
 - **Milestones** lists projects and costs. A project's event always uses its cost from the list.
