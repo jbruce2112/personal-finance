@@ -168,3 +168,35 @@ export function SplitBar({ parts }: { parts: { label: string; cents: number; col
 export function Meter({ value, label }: { value: number; label: string }) {
   return <div className="meter" role="progressbar" aria-label={label} aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></div>;
 }
+
+export interface Slice { key: string; label: string; cents: number }
+/** Shares of one total as a ring, largest first. Past seven, the smallest are added up as "Other". */
+export function Donut({ slices, label }: { slices: Slice[]; label: string }) {
+  const [on, setOn] = useState<string | null>(null);
+  const some = slices.filter((s) => s.cents > 0).sort((a, b) => b.cents - a.cents), total = some.reduce((s, p) => s + p.cents, 0), rest = some.length > 7 ? some.slice(6) : [];
+  // The ring ends beside the first slice, and violet (6) is hard to tell from blue (1), so six slices end on green (7).
+  const parts = (rest.length ? some.slice(0, 6) : some).map((s, i) => ({ ...s, color: `var(--c${some.length === 6 && i === 5 ? 7 : i + 1})` }));
+  if (rest.length) parts.push({ key: ' other', label: `Other (${rest.length})`, cents: rest.reduce((s, p) => s + p.cents, 0), color: 'var(--muted)' });
+  const size = 220, r = 88, around = 2 * Math.PI * r, below = slices.filter((s) => s.cents < 0), cur = parts.find((p) => p.key === on);
+  const xy = (len: number) => { const a = (len / around) * 2 * Math.PI; return `${(size / 2 + r * Math.sin(a)).toFixed(3)},${(size / 2 - r * Math.cos(a)).toFixed(3)}`; };
+  let start = 0;
+  const arcs = parts.map((p) => {
+    // The gap shrinks with the slice, so a tiny one still shows.
+    const len = (p.cents / total) * around, gap = parts.length > 1 ? Math.min(2, len / 2) : 0.01, a = start + gap / 2, b = start + len - gap / 2;
+    start += len;
+    return { ...p, d: `M${xy(a)}A${r},${r} 0 ${b - a > around / 2 ? 1 : 0} 1 ${xy(b)}` };
+  });
+  const hover = (key: string) => ({ onPointerEnter: () => setOn(key), onPointerDown: () => setOn(key), onPointerLeave: () => setOn(null) });
+  return (
+    <div>
+      <div className="donut">
+        <svg width={size} height={size} role="img" aria-label={`${label}: ${parts.map((p) => `${p.label} ${pct(p.cents / total)}`).join(', ')}`}>
+          {arcs.map((p) => <path key={p.key} d={p.d} fill="none" stroke={p.color} strokeWidth="36" className={cur && cur.key !== p.key ? 'dim' : ''} {...hover(p.key)} />)}
+        </svg>
+        <div aria-hidden="true"><span>{cur?.label ?? 'Total'}</span><b>{money(cur?.cents ?? total)}</b>{cur && <span>{pct(cur.cents / total)}</span>}</div>
+      </div>
+      <ul className="legend hover">{parts.map((p) => <li key={p.key} className={cur?.key === p.key ? 'on' : ''} {...hover(p.key)}><i style={{ background: p.color }} /><span>{p.label}</span><b>{money(p.cents)}</b><span className="muted">{pct(p.cents / total)}</span></li>)}</ul>
+      {below.length > 0 && <p className="muted small">Leaves out {below.map((s) => `${s.label} (${money(s.cents)})`).join(', ')}, because a share can’t be below zero.</p>}
+    </div>
+  );
+}

@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { api, day, money, pct, price, qty, todayIso, useApi } from '../lib';
+import { Donut, type Slice } from '../charts';
 import { Card, Dialog, Field, Form, LoadError, Notice } from '../ui';
 
 export function HoldingsPage() {
   const { data, error, reload } = useApi('/holdings'), [edit, setEdit] = useState<any>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
   if (error) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
-  const { holdings: hs, quotes, unlistedCents } = data, total = hs.reduce((s: number, h: any) => s + h.cents, 0) + unlistedCents, max = hs[0]?.cents || 1;
+  const { holdings: hs, quotes, unlistedCents, accounts } = data, total = hs.reduce((s: number, h: any) => s + h.cents, 0) + unlistedCents, max = hs[0]?.cents || 1;
+  const held: Slice[] = hs.map((h: any) => ({ key: h.key, label: h.symbol || h.name, cents: h.cents }));
+  if (unlistedCents) held.push({ key: ' unlisted', label: 'Not itemized', cents: unlistedCents });
+  const byAccount: Slice[] = accounts.map((a: any) => ({ key: String(a.id), label: a.name, cents: a.cents }));
+  // One slice says nothing.
+  const charts = [{ title: 'By holding', slices: held }, { title: 'By account', slices: byAccount }].filter((c) => c.slices.filter((s) => s.cents > 0).length > 1);
   const refresh = async () => { setBusy(true); setMsg(''); try { await api('/prices/refresh', 'POST', {}); reload(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); } };
   return (
     <>
@@ -16,13 +22,16 @@ export function HoldingsPage() {
         {msg && <Notice tone="bad">{msg}</Notice>}
         {quotes.enabled && quotes.last?.failed.length > 0 && <Notice tone="warn"><b>Some prices weren’t updated</b><ul>{quotes.last.failed.map((f: any) => <li key={f.key}>{f.key.slice(2)}: {f.reason}</li>)}</ul></Notice>}
         {!hs.length && <p className="muted">No holdings yet. <a href="#/import">Import a positions file</a>, or open an investment account and add them by hand.</p>}
+      </Card>
+      {charts.length > 0 && <div className={charts.length > 1 ? 'cols' : ''}>{charts.map((c) => <Card key={c.title} title={c.title}><Donut slices={c.slices} label={c.title} /></Card>)}</div>}
+      {(hs.length > 0 || unlistedCents !== 0) && <Card title="Every holding">
         <ul className="bars">{hs.map((h: any) => <li key={h.key}>
           <div className="bar-head"><span><b>{h.symbol || h.name}</b>{h.symbol && h.name && <small className="muted"> {h.name}</small>}</span><span><b>{money(h.cents)}</b> <span className="muted">{pct(h.cents / (total || 1))}</span></span></div>
           <div className="bar"><i style={{ width: `${Math.max(0, h.cents / max) * 100}%` }} /></div>
           <div className="bar-foot muted"><span>{h.key === 'CASH' ? 'Cash' : <>{qty(h.quantity)} × {price(h.price)}{h.priceDate && `, priced ${day(h.priceDate)}`}</>} · {h.accounts.map((a: any) => a.name).join(', ')}{h.costKnown && h.costCents > 0 && <> · {h.cents >= h.costCents ? 'gain' : 'loss'} {money(Math.abs(h.cents - h.costCents))}</>}</span>
             {h.key !== 'CASH' && <button className="link small" onClick={() => setEdit(h)}>{h.proxy ? `Follows ${h.proxy.symbol}` : h.quoteSymbol ? `Quote: ${h.quoteSymbol}` : 'Priced by hand'}</button>}</div></li>)}</ul>
         {unlistedCents !== 0 && <p className="muted">Includes {money(unlistedCents)} in accounts that only have a total balance.</p>}
-      </Card>
+      </Card>}
       {edit && <PriceSource h={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />}
     </>
   );
