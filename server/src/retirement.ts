@@ -68,7 +68,7 @@ export function retire(r: Retirement, f: Facts, rates: number[] = [], plan: { na
   const n = needed(r, f), me = savings(r, f), now = me[0].age, target = Math.max(now, r.fullAge);
   const atPartial = at(me, r.partialAge)!, atFull = at(me, r.fullAge)!;
   const line = plan && plan.rows.map((x) => ({ date: x.date, age: x.year - f.birthYear, cents: x.investments / (1 + r.inflation) ** (x.date === f.date ? 0 : yearsUntil(f.date, x.year)) }));
-  const row = (p: Points) => ({ cents: at(p, r.fullAge), basic: reach(p, n.basic), full: reach(p, n.full) });
+  const row = (p: Points) => { const cents = at(p, r.fullAge); return { cents: cents === null ? null : Math.round(cents), basic: reach(p, n.basic), full: reach(p, n.full) }; };
   const full = reach(me, n.full), last = Math.min(LAST_AGE, Math.max(now + 10, target + 3, (full ?? target) + 3, line?.at(-1)!.age ?? 0));
   const bridgeYears = Math.max(0, OPENS - target);
   const p = r.pay, planPay = p.salary * p.plan, planBonus = p.salary * p.bonus * p.planBonus, income = p.salary * (1 + p.bonus), saved = planPay + planBonus + p.hsa + p.ira + p.other;
@@ -77,7 +77,7 @@ export function retire(r: Retirement, f: Facts, rates: number[] = [], plan: { na
     surplusBasic: Math.round(atPartial - n.basic), surplusFull: Math.round(atFull - n.full),
     basicAge: reach(me, n.basic), fullAge: full, progress: n.full > 0 ? f.investments / n.full : null,
     points: me.filter((x) => x.age <= last).map((x) => ({ ...x, cents: Math.round(x.cents) })),
-    rates: [...new Set([...RATES, ...rates, r.growth])].sort((a, b) => b - a).map((growth) => { const q = row(savings(r, f, growth)); return { growth, ...q, cents: Math.round(q.cents!) }; }),
+    rates: [...new Set([...RATES, ...rates, r.growth])].sort((a, b) => b - a).map((growth) => ({ growth, ...row(savings(r, f, growth)) })),
     plan: line && { name: plan.name, lastAge: line.at(-1)!.age, ...row(line), points: line.map((x) => ({ ...x, cents: Math.round(x.cents) })) },
     bridge: { years: bridgeYears, need: Math.round(bridgeYears * (n.gross + (r.health * 12) / (1 - r.tax)) + r.fixed + n.owed), have: Math.round(f.investments > 0 ? (atFull * f.open) / f.investments : 0) },
     pay: { ...whole({ income, goal: income * p.goal, planPay, planBonus, plan: planPay + planBonus, saved }), share: income > 0 ? saved / income : null },

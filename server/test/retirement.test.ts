@@ -51,6 +51,10 @@ describe('retirement', () => {
     const r = retire(own({ inflation: 0.1, spend: 33_00 }), facts(), [], { name: 'Mine', rows });
     expect(r.plan).toMatchObject({ lastAge: 42, cents: null, basic: 40, points: [{ cents: 10_000_00 }, { cents: 10_000_00 }, { cents: 10_000_00 }] });
   });
+  it('gives a plan’s balance in whole cents', () => {
+    const rows = project({ date: '2025-12-31', accounts: [{ id: 1, kind: 'brokerage', cents: 10_000_01, holdings: [] }] }, { ...defaultPlan(2025), endYear: 2032, inflation: 0, accounts: { 1: { growth: 0.07 } } });
+    expect(Number.isInteger(retire(own({ inflation: 0.03 }), facts(), [], { name: 'Mine', rows }).plan!.cents)).toBe(true);
+  });
   it('checks the years before 59½ against money outside retirement accounts', () => {
     const r = retire(own({ spend: 80_00, fixed: 100_00 }), facts());
     expect(r.bridge).toEqual({ years: 14.5, need: 17_500_00, have: 6_000_00 });

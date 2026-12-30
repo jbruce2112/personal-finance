@@ -125,7 +125,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## iPhone app
 
-`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings and plans, and can add balances and update prices. Imports, plan edits and account details stay in the web app.
+`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, plans and retirement, and can add balances and update prices. Imports, plan edits and account details stay in the web app.
 
 To install it you need a Mac with Xcode 26 or later:
 
