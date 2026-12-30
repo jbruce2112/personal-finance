@@ -33,7 +33,7 @@ struct CashView: View {
             }
         }
         .navigationTitle("Cash plan")
-        .sheet(item: $entering) { EnterBalanceView(y: $0).lockable() }
+        .sheet(item: $entering) { EnterBalanceView(y: $0) }
     }
 }
 
@@ -79,7 +79,7 @@ private struct CashCard: View {
 
         if y.year >= Int(d.today.prefix(4)) ?? 0, cushion > 0 {
             if let u = y.under {
-                note(u.note(cushion: cushion), "exclamationmark.triangle.fill", .down)
+                note("Below your \(Money.whole(cushion)) cushion after \(u.count) \(u.count == 1 ? "event" : "events"), first on \(Day.label(u.first)).", "exclamationmark.triangle.fill", .down)
             } else { note("Stays above your \(Money.whole(cushion)) cushion\(y.ahead == nil ? " all year" : " for the rest of the year").", "checkmark.circle.fill", .up) }
         }
         if let t = y.target {
