@@ -61,6 +61,12 @@ export class Valuer {
     return r === 1 ? p : { date: p.date, price: p.price / r };
   }
 
+  /** The price by `d`, or else the first one after it, per share as shares were on `d`. It doesn't move with the market. */
+  priceThen(key: string, d: string): number | null {
+    const p = this.price(key, d), first = this.prices.get(key)?.[0];
+    return p ? p.price : first ? first.price * this.grown(key, d, first.date) : null;
+  }
+
   positionCents(p: PositionRow, d: string): number {
     const price = p.key === 'CASH' ? 1 : (this.price(p.key, d)?.price ?? p.price ?? 0);
     return Math.round(p.quantity * price * p.factor * 100);
@@ -68,12 +74,20 @@ export class Valuer {
 
   /** The holdings on `d`: the latest list by then, with any later splits applied. */
   positions(l: Loaded, d: string): { date: string; rows: PositionRow[] } | null {
-    const i = lastOn(l.anchors, d), a = l.anchors[i];
-    if (!a?.set) return null;
-    return { date: a.date, rows: this.splits.size ? a.set.map((p) => {
+    const a = l.anchors[lastOn(l.anchors, d)];
+    return a?.set ? this.listed(a, d) : null;
+  }
+  /** The latest list of holdings by `d`, even if a newer balance has replaced its value. */
+  lastPositions(l: Loaded, d: string): { date: string; rows: PositionRow[] } | null {
+    const a = l.anchors.slice(0, lastOn(l.anchors, d) + 1).findLast((x) => x.set);
+    return a ? this.listed(a, d) : null;
+  }
+  private listed(a: Anchor, d: string): { date: string; rows: PositionRow[] } {
+    const set = a.set!;
+    return { date: a.date, rows: this.splits.size ? set.map((p) => {
       const r = this.grown(p.key, a.date, d);
       return r === 1 ? p : { ...p, quantity: +(p.quantity * r).toFixed(8), price: p.price === null ? null : p.price / r };
-    }) : a.set };
+    }) : set };
   }
 
   value(l: Loaded, d: string): number | null {

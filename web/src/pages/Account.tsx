@@ -37,7 +37,8 @@ function AddBalance({ a, sign, onClose, onDone }: any) {
 
 function EditHoldings({ a, onClose, onDone }: any) {
   const blank = { symbol: '', name: '', quantity: '', price: '' };
-  const [rows, setRows] = useState<any[]>(() => [...(a.positions ?? []).map((p: any) => ({ symbol: p.symbol, name: p.name, quantity: String(p.quantity), price: '', now: p.current })), blank]);
+  const old = a.positions ? null : a.lastPositions;
+  const [rows, setRows] = useState<any[]>(() => [...(a.positions ?? old?.rows ?? []).map((p: any) => ({ symbol: p.symbol, name: p.name, quantity: String(p.quantity), price: '', now: p.current })), blank]);
   const up = (i: number, k: string, v: string) => { const n = rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)); if (i === rows.length - 1) n.push(blank); setRows(n); };
   return <Dialog title={`Holdings in ${a.name}`} onClose={onClose}><Form submit="Save holdings" onSubmit={async () => {
     const list = rows.filter((r) => r.symbol.trim() || r.name.trim() || r.quantity.trim()).map((r) => {
@@ -48,6 +49,7 @@ function EditHoldings({ a, onClose, onDone }: any) {
     });
     await api(`/accounts/${a.id}/positions`, 'PUT', { positions: list }); onDone();
   }}>
+    {old && <p>These are your holdings from {day(old.date)}. A newer balance replaced their value; saving this list values the account from its holdings again.</p>}
     <p className="muted">Leave the price blank to keep the latest known one. For cash, put “Cash” as the name and the dollars as the quantity.</p>
     <div className="scroll"><table className="edit"><thead><tr><th>Ticker</th><th>Name</th><th>Quantity</th><th>Price</th><th></th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}>
       {(['symbol', 'name', 'quantity', 'price'] as const).map((k) => <td key={k}><input aria-label={`${k} row ${i + 1}`} inputMode={k === 'quantity' || k === 'price' ? 'decimal' : undefined} placeholder={k === 'price' && r.now != null ? String(+r.now.toFixed(4)) : ''} value={r[k]} onChange={(e) => up(i, k, e.target.value)} /></td>)}

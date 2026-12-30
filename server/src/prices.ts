@@ -59,7 +59,9 @@ export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promis
   }
   // Shares in the cash plan that haven't vested yet are worth a price too, even if none are held now.
   for (const c of db.prepare("SELECT key, min(date) first FROM cash_events WHERE kind = 'vest' GROUP BY key").all() as { key: string; first: string }[]) {
-    if (!held.has(c.key)) held.set(c.key, { since: c.first < now ? c.first : now, price: null });
+    // A past vest keeps the price of its day, so go back that far even if the holding was listed later.
+    const old = held.get(c.key), since = c.first < now ? c.first : now;
+    if (!old || since < old.since) held.set(c.key, { since, price: old?.price ?? null });
   }
   const secs = new Map((db.prepare('SELECT * FROM securities').all() as Security[]).map((s) => [s.key, s]));
   const failed: RefreshResult['failed'] = [], cache = new Map<string, Promise<Quote>>();
@@ -91,7 +93,9 @@ export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promis
           throw new Error(`${sym} was ${near.price.toFixed(2)} on ${near.date} but your file says ${known.price.toFixed(2)}. Set the quote symbol by hand to confirm it.`);
         }
       }
-      closes = closes.filter((c) => c.date >= h.since || c === closes.at(-1));
+      // The first day can be a weekend, so keep the close before it too.
+      const start = closes.filter((c) => c.date <= h.since).at(-1) ?? closes.at(-1)!;
+      closes = closes.filter((c) => c.date >= h.since || c === start);
       db.transaction(() => {
         const del = db.prepare("DELETE FROM prices WHERE key = ? AND date = ? AND source = 'quote'");
         const ins = db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'quote')");

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { openDb, type Db } from '../src/db.js';
@@ -111,4 +112,20 @@ it('uploads, previews and commits over HTTP', async () => {
   expect((await call('POST', `/api/imports/${p.id}/commit`, { accounts: { 'My Checking': { create: { name: 'Main', kind: 'checking' } } } })).body).toEqual({ transactions: 1, positions: 0, balances: 0 });
   expect((await call('GET', '/api/imports')).body[0]).toMatchObject({ filename: 'My Checking.csv', status: 'done' });
   expect((await call('POST', `/api/imports/${p.id}/undo`, {})).code).toBe(200);
+});
+
+it('offers the last holdings again after a newer balance has replaced them', async () => {
+  const { id } = (await call('POST', '/api/accounts', { name: 'Late', kind: 'brokerage' })).body, account = async () => (await call('GET', `/api/accounts/${id}`)).body;
+  await call('PUT', `/api/accounts/${id}/positions`, { date: '2026-01-05', positions: [{ symbol: 'ACME', quantity: 3, price: 10 }] });
+  expect(await account()).toMatchObject({ cents: 3000, lastPositions: null });
+  await call('POST', `/api/accounts/${id}/balances`, { cents: 9900, date: '2026-01-06' });
+  expect(await account()).toMatchObject({ cents: 9900, positions: null, lastPositions: { date: '2026-01-05', rows: [{ symbol: 'ACME', quantity: 3, current: 10 }] } });
+});
+it('compresses long answers for clients that take it', async () => {
+  for (let i = 0; i < 20; i++) await call('POST', '/api/accounts', { name: `Account ${i}`, kind: 'checking', cents: 100 });
+  const get = (h: object) => app.inject({ url: '/api/plan', headers: { ...auth, ...h } });
+  const plain = await get({}), small = await get({ 'accept-encoding': 'gzip, deflate' });
+  expect(plain.headers['content-encoding']).toBeUndefined();
+  expect(small.headers['content-encoding']).toBe('gzip');
+  expect(gunzipSync(small.rawPayload).toString()).toBe(plain.body);
 });

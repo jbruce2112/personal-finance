@@ -90,11 +90,11 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 - **Lowest point.** The top of the page shows the lowest balance in the year (for this year, the lowest still ahead) and warns when it falls below your cushion.
 - **Same day.** Money in counts first, then loan payments, then money out.
-- **Stock vests** use the latest price until the day they vest. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
+- **Stock vests** use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
 - **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was.
 - **Milestones** lists projects and costs. A project's event always uses its cost from the list.
-- **+ next year** copies the last year's events, except projects and extra loan payments.
+- **+ next year** copies the last year's events, except projects and extra loan payments. **Remove** takes the last year off again, with its events, if it hasn't started.
 - **Save to a file** and **Load a cash plan file** move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
 
 It's a projection of one fund you name, so it isn't tied to an account and doesn't change your net worth.

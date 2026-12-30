@@ -29,7 +29,7 @@ export interface CashRow {
 interface Point { date: string; cents: number; name: string }
 export interface CashYear extends CashYearSetup {
   year: number; start: number; end: number; saved: number; loanStart: number | null; loanEnd: number | null; sideEnd: number;
-  low: Point; /** The lowest point from today on, in the year that today is in. */ ahead: Point | null; under: { count: number; first: string } | null; rows: CashRow[];
+  low: Point; /** The lowest point from today on, in the year that today is in. */ ahead: Point | null; under: { count: number; first: string; /** Below it already, before anything else happens. */ today: boolean } | null; rows: CashRow[];
 }
 export interface CheckResult { id: number; date: string; of: 'fund' | 'loan'; planned: number | null; cents: number }
 
@@ -59,7 +59,7 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
   // On one day: money in, then loan payments, then money out, then what the balance really was.
   const cents = new Map(used.map((e) => [e, amount(e)])), items: Item[] = [];
   for (const e of used) items.push({ date: e.date, id: e.id, ev: e, order: e.kind === 'payment' ? 2 : cents.get(e)! >= 0 && (e.kind === 'amount' || e.kind === 'vest') ? 1 : 3 });
-  for (const c of checks) if (c.date >= start.date) items.push({ date: c.date, id: c.id, check: c, order: 4 });
+  for (const c of checks) if (c.date >= start.date) items.push({ date: c.date, id: c.id, check: c, order: c.of === 'loan' ? 6 : 4 }); // a loan's own balance opens at 5
   if (loan) {
     items.push({ date: loan.date < start.date ? start.date : loan.date, id: 0, opens: true, order: loan.date < start.date ? 0 : 5 });
     for (let i = 0, d = loan.next; +d.slice(0, 4) <= lastYear; d = addMonths(loan.next, ++i)) if (d >= start.date) items.push({ date: d, id: i, number: loan.number + i, order: 2 });
@@ -111,8 +111,8 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
     const real = new Set(rows.filter((r) => r.kind === 'check').map((r) => r.date)), seen = rows.filter((r) => r.kind === 'check' || !real.has(r.date));
     const left = seen.filter((r) => r.date >= now), here = +now.slice(0, 4) === year, past = seen.filter((r) => r.date < now);
     // Today's balance is part of what's ahead, even if nothing happens today.
-    const open = here && past.length ? [{ ...past.at(-1)!, date: now, name: '' }, ...left] : left, under = left.filter((r) => r.balance < s.cushion);
-    years.push({ ...setup, year, start: y0, end: bal, saved, loanStart, loanEnd: owed, sideEnd: side, low: lowest(seen), ahead: here ? lowest(open) : null, under: under.length ? { count: under.length, first: under[0].date } : null, rows });
+    const carried = here && past.length && !real.has(now) ? [{ ...past.at(-1)!, date: now, name: '' }] : [], open = [...carried, ...left], under = open.filter((r) => r.balance < s.cushion);
+    years.push({ ...setup, year, start: y0, end: bal, saved, loanStart, loanEnd: owed, sideEnd: side, low: lowest(seen), ahead: here ? lowest(open) : null, under: under.length ? { count: under.length, first: under[0].date, today: under[0] === carried[0] } : null, rows });
   }
   return { years, checks: results, payoff };
 }
@@ -191,7 +191,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   /** `drop` lowers the price of shares that haven't vested yet. */
   const run = (drop = 0, change: Partial<CashInput> = {}) => {
     const now = today(), v = new Valuer(db);
-    const price = (key: string, d: string) => { const p = (v.price(key, d < now ? d : now) ?? v.price(key, now))?.price; return p === undefined ? null : d > now ? p * (1 - drop) : p; };
+    const price = (key: string, d: string) => { if (d < now) return v.priceThen(key, d); const p = v.price(key, now)?.price; return p === undefined ? null : d > now ? p * (1 - drop) : p; };
     return runCash({ settings: settings(), events: events(), checks: checks(), projects: projects(), now, price, ...change });
   };
   app.get('/api/cash', { schema: { querystring: { type: 'object', properties: { drop: { type: 'number', minimum: 0, maximum: 0.95 } } } } }, async (req) => {
@@ -226,9 +226,11 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   for (const [path, table] of [['events', 'cash_events'], ['checks', 'cash_checks'], ['projects', 'cash_projects']] as const)
     app.delete(`/api/cash/${path}/:id`, async (req) => { db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(need<{ id: number }>(table, (req.params as any).id).id); return { ok: true }; });
   /** Adds the year after the last one, with the same events except one-offs: projects and extra loan payments. */
-  app.post('/api/cash/years', async () => {
+  app.post('/api/cash/years', async (req) => {
     started();
-    const years = run().years, last = years.at(-1)!.year, s = settings(), next = String(last + 1);
+    const years = run().years, last = years.at(-1)!.year, s = settings(), next = String(last + 1), want = (req.body as { year?: number } | undefined)?.year;
+    // Asked for twice, by a double click or an old page: it's there already.
+    if (want !== undefined && want <= last) return { year: want };
     realDay(`${next}-01-01`);
     db.transaction(() => {
       for (const { id: _id, ...e } of events()) if (+e.date.slice(0, 4) === last && !['project', 'extra', 'payment'].includes(e.kind)) insert({ ...e, date: addMonths(e.date, 12) });
@@ -236,6 +238,18 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
       setSetting(db, 'cash', { ...s, years: { ...s.years, [next]: cur ? { ...cur, target: null } : { main: MAIN, side: null, target: null } } });
     })();
     return { year: last + 1 };
+  });
+  /** Takes the last year off again, with its events. Only a year still to come, so nothing that happened is lost. */
+  app.delete('/api/cash/years/:year', async (req) => {
+    started();
+    const years = run().years, year = Number((req.params as any).year), s = settings(), { [year]: _gone, ...rest } = s.years;
+    if (years.length < 2 || years.at(-1)!.year !== year) throw new HttpError(409, 'Only the last year of the plan can be removed.');
+    if (year <= +today().slice(0, 4)) throw new HttpError(400, 'Only a year that hasn’t started can be removed.');
+    db.transaction(() => {
+      db.prepare('DELETE FROM cash_events WHERE date >= ? AND date <= ?').run(`${year}-01-01`, `${year}-12-31`);
+      setSetting(db, 'cash', { ...s, years: rest });
+    })();
+    return { ok: true };
   });
 
   // ---- Real balances ----

@@ -83,8 +83,25 @@ final class FinanceUITests: XCTestCase {
         sleep(1)
         picture("9 Dark")
 
+        // The lock covers a form that was left open, too.
+        app.terminate()
+        app.launchArguments = ["-lock", "YES", "-startUnlocked"]
+        app.launch()
+        XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
+        for _ in 0..<6 where !card.exists || card.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        card.tap()
+        XCTAssertTrue(app.buttons["Add a balance"].waitForExistence(timeout: 10))
+        app.buttons["Add a balance"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.buttons["Unlock"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(amount.exists)
+        picture("9a Locked form")
+
         // The sign-in is kept across launches.
-        app.terminate(); app.launch()
+        app.terminate(); app.launchArguments = []; app.launch()
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
         app.tabBars.buttons["Settings"].tap()
         app.buttons["Sign out"].firstMatch.tap()
