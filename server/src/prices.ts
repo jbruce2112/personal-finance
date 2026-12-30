@@ -87,7 +87,7 @@ export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promis
         // The service restates old prices after a split. Go back to the price on the day, which is what files say.
         closes = closes.map((c) => ({ date: c.date, price: (q.splits ?? []).reduce((p, s) => (s.date > c.date ? p * s.ratio : p), c.price) }));
         // A ticker can mean something else at the price service. Don't let that silently rewrite net worth.
-        const known = db.prepare("SELECT date, price FROM prices WHERE key = ? AND source != 'quote' ORDER BY date DESC, id DESC").get(key) as { date: string; price: number } | undefined;
+        const known = db.prepare("SELECT date, price FROM prices WHERE key = ? AND source NOT IN ('quote', 'old-quote') ORDER BY date DESC, id DESC").get(key) as { date: string; price: number } | undefined;
         const near = known && closes.filter((c) => c.date <= known.date).at(-1);
         if (near && !s?.quote_symbol && Math.abs(near.price / known.price - 1) > 0.4) {
           throw new Error(`${sym} was ${near.price.toFixed(2)} on ${near.date} but your file says ${known.price.toFixed(2)}. Set the quote symbol by hand to confirm it.`);
@@ -97,6 +97,10 @@ export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promis
       const start = closes.filter((c) => c.date <= h.since).at(-1) ?? closes.at(-1)!;
       closes = closes.filter((c) => c.date >= h.since || c === start);
       db.transaction(() => {
+        // Someone changed where this price comes from in the meantime, so these are the wrong ones.
+        if (JSON.stringify(db.prepare('SELECT * FROM securities WHERE key = ?').get(key)) !== JSON.stringify(s)) return;
+        // The new source has answered, so what the one before it said can go.
+        if (db.prepare("DELETE FROM prices WHERE key = ? AND source = 'old-quote'").run(key).changes) db.prepare('DELETE FROM splits WHERE key = ?').run(key);
         const del = db.prepare("DELETE FROM prices WHERE key = ? AND date = ? AND source = 'quote'");
         const ins = db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'quote')");
         if (!proxy) for (const s of q.splits ?? []) db.prepare('INSERT INTO splits VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ratio = excluded.ratio').run(key, s.date, s.ratio);

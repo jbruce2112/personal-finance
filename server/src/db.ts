@@ -103,6 +103,10 @@ CREATE TABLE cash_project_items (
   name TEXT NOT NULL, cents INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX cash_project_items_project ON cash_project_items(project_id);
+`, `
+-- The day a vest's share count was right. A split after it multiplies the shares.
+ALTER TABLE cash_events ADD COLUMN as_of TEXT;
+UPDATE cash_events SET as_of = date('now', 'localtime');
 `];
 
 /** `beforeUpgrade` runs when an existing database is about to be changed. If it throws, nothing is changed. */

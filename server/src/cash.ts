@@ -152,7 +152,15 @@ type NewEvent = Omit<CashEvent, 'id'>;
 
 export function cashRoutes(app: FastifyInstance, db: Db) {
   const settings = () => ({ ...DEFAULTS, ...getSetting<Partial<CashSettings>>(db, 'cash', {}) });
-  const events = () => db.prepare('SELECT * FROM cash_events ORDER BY date, id').all() as CashEvent[];
+  /** Shares are as they stand now, or stood on the day of a past vest, with any splits since they were entered. */
+  const events = () => {
+    const splits = db.prepare('SELECT key, date, ratio FROM splits').all() as { key: string; date: string; ratio: number }[], now = today();
+    return (db.prepare('SELECT * FROM cash_events ORDER BY date, id').all() as (CashEvent & { as_of: string })[]).map(({ as_of, ...e }): CashEvent => {
+      if (e.shares === null) return e;
+      const to = e.date < now ? e.date : now;
+      return { ...e, shares: splits.reduce((n, s) => (s.key === e.key && s.date > as_of && s.date <= to ? +(n * s.ratio).toFixed(8) : n), e.shares) };
+    });
+  };
   const checks = () => db.prepare('SELECT * FROM cash_checks ORDER BY date, id').all() as CashCheck[];
   const projects = () => allProjects(db);
   const need = <T>(table: 'cash_events' | 'cash_checks' | 'cash_projects', id: unknown) => {
@@ -187,7 +195,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     if (!e.name && b.kind === 'amount') throw new HttpError(400, 'Say what it’s for.');
     return { ...e, cents: b.cents, name: e.name || { payment: 'Loan payment', extra: 'Extra loan payment', move: 'Move to second fund' }[b.kind as 'payment']! };
   };
-  const insert = (e: NewEvent) => Number(db.prepare(`INSERT INTO cash_events (${COLS.join(', ')}) VALUES (${COLS.map(() => '?').join(', ')})`).run(...COLS.map((c) => e[c])).lastInsertRowid);
+  const insert = (e: NewEvent, asOf = today()) => Number(db.prepare(`INSERT INTO cash_events (${COLS.join(', ')}, as_of) VALUES (${COLS.map(() => '?').join(', ')}, ?)`).run(...COLS.map((c) => e[c]), asOf).lastInsertRowid);
   const once = (e: NewEvent, id = 0) => {
     if (e.project_id && db.prepare('SELECT 1 FROM cash_events WHERE project_id = ? AND id != ?').get(e.project_id, id)) throw new HttpError(409, 'That project already has a date in the plan. Change that event instead.');
     return e;
@@ -231,7 +239,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   });
   app.put('/api/cash/events/:id', body(eventFields, ['date', 'kind']), async (req) => {
     const { id } = need<CashEvent>('cash_events', (req.params as any).id), e = once(row(req.body, started().date), id);
-    db.prepare(`UPDATE cash_events SET ${COLS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...COLS.map((c) => e[c]), id);
+    db.prepare(`UPDATE cash_events SET ${COLS.map((c) => `${c} = ?`).join(', ')}, as_of = ? WHERE id = ?`).run(...COLS.map((c) => e[c]), today(), id);
     return { ok: true };
   });
   for (const [path, table] of [['events', 'cash_events'], ['checks', 'cash_checks']] as const)
@@ -244,7 +252,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     if (want !== undefined && want <= last) return { year: want };
     realDay(`${next}-01-01`);
     db.transaction(() => {
-      for (const { id: _id, ...e } of events()) if (+e.date.slice(0, 4) === last && !['project', 'extra', 'payment'].includes(e.kind)) insert({ ...e, date: addMonths(e.date, 12) });
+      for (const { id: _id, ...e } of events()) if (+e.date.slice(0, 4) === last && !['project', 'extra', 'payment'].includes(e.kind)) insert({ ...e, date: addMonths(e.date, 12) }, e.date < today() ? e.date : today());
       const cur = s.years[last];
       setSetting(db, 'cash', { ...s, years: { ...s.years, [next]: cur ? { ...cur, target: null } : { main: MAIN, side: null, target: null } } });
     })();
