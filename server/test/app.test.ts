@@ -61,6 +61,18 @@ describe('net worth', () => {
   });
 });
 
+it('gives the value of each investment account beside the holdings', async () => {
+  const add = async (name: string, kind: string, cents?: number) => (await call('POST', '/api/accounts', { name, kind, ...(cents !== undefined && { cents, date: '2026-01-02' }) })).body.id;
+  const a = await add('Broker', 'brokerage');
+  await call('PUT', `/api/accounts/${a}/positions`, { positions: [{ symbol: 'ACME', quantity: 10, price: 5 }, { symbol: '', name: 'Cash', quantity: 30 }] });
+  await add('Old plan', 'retirement', 90000);
+  await add('Empty', 'hsa');
+  await add('Checking', 'checking', 5000);
+  const { body } = await call('GET', '/api/holdings');
+  expect(body.accounts.map((x: any) => [x.name, x.cents])).toEqual([['Old plan', 90000], ['Broker', 8000]]);
+  expect(body.accounts.reduce((n: number, x: any) => n + x.cents, 0)).toBe(body.holdings.reduce((n: number, h: any) => n + h.cents, 0) + body.unlistedCents);
+});
+
 describe('prices', () => {
   const hold = (positions: any[], kind = 'brokerage') => call('POST', '/api/accounts', { name: kind, kind }).then((r) => call('PUT', `/api/accounts/${r.body.id}/positions`, { positions, date: '2026-01-02' }));
   const net = () => new Valuer(db).totals(today()).net;
