@@ -108,7 +108,17 @@ final class Lock {
     private(set) var isLocked = UserDefaults.standard.bool(forKey: "lock")
     private var asking = false
 
-    func lock() { if isOn { isLocked = true } }
+    #if DEBUG
+    /// The simulator has no passcode to unlock with, so the screen test starts past the lock.
+    init() { if ProcessInfo.processInfo.arguments.contains("-startUnlocked") { isLocked = false } }
+    #endif
+
+    func lock() {
+        guard isOn else { return }
+        isLocked = true
+        // The keyboard is above every screen, so put it away too.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
     func unlock() async { if await ask("Unlock your finances") { isLocked = false } }
     /// Asks first, so the lock can't be turned on where it wouldn't open again, or off by someone else.
     func set(_ on: Bool) async {

@@ -48,7 +48,7 @@ struct AccountView: View {
         }
         .navigationTitle(account.name)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $adding) { AddBalanceView(account: account) }
+        .sheet(isPresented: $adding) { AddBalanceView(account: account).lockable() }
         .confirmationDialog("Delete this balance?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
             Button("Delete the balance from \(Day.label(b.date))", role: .destructive) {
                 Task { do { _ = try await session.run { try await $0.data("DELETE", "/balances/\(b.id)") }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
