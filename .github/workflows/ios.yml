@@ -37,7 +37,8 @@ jobs:
         if: failure()
         run: |
           grep -E "error:|warning: .*ios/" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
-          sed -n '/Test Case/,$p' "$RUNNER_TEMP/xcodebuild.log" | head -400
+          grep "Locked form:" "$RUNNER_TEMP/xcodebuild.log" || true
+          sed -n '/Test Case/,$p' "$RUNNER_TEMP/xcodebuild.log" | tail -600
       - name: Collect the pictures
         if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/pictures"

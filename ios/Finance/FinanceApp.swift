@@ -8,11 +8,8 @@ struct FinanceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                if session.client?.token == nil { SignInView() } else { MainView() }
-                // Also hides the figures in the app switcher.
-                if lock.isLocked || (lock.isOn && phase != .active) { LockView() }
-            }
+            Group { if session.client?.token == nil { SignInView() } else { MainView() } }
+            .lockable()
             .environment(session)
             .environment(lock)
             .onChange(of: phase) { _, now in
