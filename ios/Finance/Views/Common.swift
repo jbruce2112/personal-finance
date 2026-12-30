@@ -109,25 +109,7 @@ struct Hero: View {
     }
 }
 
-extension View {
-    /// Covers this while the app is locked, and in the app switcher. A sheet sits above the rest of the app, so each one needs its own.
-    func lockable() -> some View { modifier(Lockable()) }
-}
-
-private struct Lockable: ViewModifier {
-    @Environment(Lock.self) private var lock
-    @Environment(\.scenePhase) private var phase
-    func body(content: Content) -> some View {
-        let covered = lock.isLocked || (lock.isOn && phase != .active)
-        ZStack {
-            // Turning it off also puts the keyboard away.
-            content.accessibilityHidden(covered).disabled(lock.isLocked)
-            if covered { LockView() }
-        }
-    }
-}
-
-private struct LockView: View {
+struct LockView: View {
     @Environment(Lock.self) private var lock
     @Environment(\.scenePhase) private var phase
     var body: some View {

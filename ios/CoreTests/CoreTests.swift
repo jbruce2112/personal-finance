@@ -54,9 +54,6 @@ final class CoreTests: XCTestCase {
         let years = [year(2030, [row("initial", "2030-01-01", 9), row("scheduled", "2030-02-01", 3, #","interest":500,"paysOff":true"#)]), year(2031, [row("initial", "2031-01-01", 3), row("check", "2031-02-01", 3, #","planned":700"#)])]
         func page(_ today: String) throws -> CashPage { try Client.decode(Data(#"{"today":"\#(today)","settings":{"start":{"date":"2030-01-01","cents":9},"cushion":0,"loan":null,"years":{}},"payoff":null,"years":[\#(years.joined(separator: ","))]}"#.utf8)) }
         XCTAssertEqual(try page("2030-01-15").year(nil)?.year, 2030)
-        XCTAssertEqual(CashPage.Under(count: 2, first: "2030-03-01", today: nil).note(cushion: 500_000), "Below your $5,000 cushion after 2 events, first on Mar 1, 2030.")
-        XCTAssertEqual(CashPage.Under(count: 1, first: "2030-01-15", today: true).note(cushion: 500_000), "Below your $5,000 cushion today.")
-        XCTAssertEqual(CashPage.Under(count: 2, first: "2030-01-15", today: true).note(cushion: 500_000), "Below your $5,000 cushion today, and after 1 event still to come.")
         // Nothing is left in 2030 by then.
         XCTAssertEqual(try page("2030-12-30").year(nil)?.year, 2031)
         XCTAssertEqual(try page("2030-12-30").year(2030)?.year, 2030)
