@@ -94,10 +94,20 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
 - **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was.
 - **Milestones** lists projects and costs. A project's event always uses its cost from the list.
+- **Saving for.** In the page's settings, a year can save for a project. Once that project is done or has a date by then, its cost is in the balance and the target goes away.
 - **+ next year** copies the last year's events, except projects and extra loan payments. **Remove** takes the last year off again, with its events, if it hasn't started.
 - **Save to a file** and **Load a cash plan file** move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
 
 It's a projection of one fund you name, so it isn't tied to an account and doesn't change your net worth.
+
+## Projects
+
+**Projects** breaks a bigger job, such as a new deck, into lines with a cost each. The project costs what its lines add up to, and every place that uses it follows: its event and savings target in the cash plan, and one-time amounts in plans.
+
+- **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out.
+- **Without lines**, a project has a single cost you type in.
+- **Deleting a project** removes its event from the cash plan. Savings targets and plans keep its last name and cost.
+- **Files.** A cash plan file holds the projects and their lines. A plan file names the project, and finds it again by name.
 
 ## iPhone app
 

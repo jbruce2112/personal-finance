@@ -166,6 +166,9 @@ const Percent = (p: any) => <Num {...p} scale={0.01} min={p.min ?? -95} max={p.m
 const Dollars = (p: any) => <Num {...p} scale={100} max={1e11} />;
 const Year = (p: any) => <Num {...p} whole min={1900} max={2200} />;
 
+/** Letting go of a project keeps its last name and cost, to change by hand. */
+const fromProject = (p: any) => (p ? { projectId: p.id, label: p.name, cents: 0 - p.cents } : { projectId: undefined });
+
 function Editor({ data, plan, set }: any) {
   const y = +data.now.date.slice(0, 4), up = (p: object) => set({ ...plan, ...p });
   const acct = (id: number, p: any) => { const accounts = clone(plan.accounts), n = { ...accounts[id], ...p }; for (const k of Object.keys(n)) if (n[k] === null) delete n[k]; if (Object.keys(n).length) accounts[id] = n; else delete accounts[id]; up({ accounts }); };
@@ -201,7 +204,7 @@ function Editor({ data, plan, set }: any) {
     {free.length > 0 && <p><select aria-label="Add a holding" value="" onChange={(e) => up({ holdings: [...plan.holdings, { key: e.target.value, growth: 0.07, changes: [], sales: [], tax: 0.15 }] })}><option value="">Add a holding…</option>{free.map((h: any) => <option key={h.key} value={h.key}>{h.label} ({money(h.cents)})</option>)}</select></p>}
 
     <h3>One-time amounts</h3>
-    {plan.events.length > 0 && <div className="scroll"><table className="edit"><thead><tr><th>Year</th><th>What for</th><th>Amount ($, minus for a cost)</th><th></th></tr></thead><tbody>{plan.events.map((e: any, i: number) => { const ch = (p: object | null) => up({ events: list(plan.events, i, p) }); return <tr key={i}><td><Year label="Year" value={e.year} onChange={(year: number) => ch({ year })} /></td><td><input aria-label="What for" maxLength={100} value={e.label} onChange={(x) => ch({ label: x.target.value })} /></td><td><Dollars label="Amount" min={-1e11} value={e.cents} onChange={(cents: number) => ch({ cents })} /></td><td><X what={e.label || 'this amount'} go={() => ch(null)} /></td></tr>; })}</tbody></table></div>}
+    {plan.events.length > 0 && <div className="scroll"><table className="edit"><thead><tr><th>Year</th><th>What for</th><th>Amount ($, minus for a cost)</th><th></th></tr></thead><tbody>{plan.events.map((e: any, i: number) => { const ch = (p: object | null) => up({ events: list(plan.events, i, p) }); return <tr key={i}><td><Year label="Year" value={e.year} onChange={(year: number) => ch({ year })} /></td><td>{data.projects.length > 0 && <select aria-label="Project" value={e.projectId ?? ''} onChange={(x) => ch(fromProject(data.projects.find((p: any) => p.id === +x.target.value)))}><option value="">Not a project</option>{data.projects.filter((p: any) => !p.done || p.id === e.projectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}{!e.projectId && <input aria-label="What for" maxLength={200} value={e.label} onChange={(x) => ch({ label: x.target.value })} />}</td><td>{e.projectId ? <>{money(e.cents)}<small className="muted block">From <a href="#/projects">Projects</a></small></> : <Dollars label="Amount" min={-1e11} value={e.cents} onChange={(cents: number) => ch({ cents })} />}</td><td><X what={e.label || 'this amount'} go={() => ch(null)} /></td></tr>; })}</tbody></table></div>}
     <button type="button" onClick={() => up({ events: [...plan.events, { year: y + 1, label: '', cents: 0 }] })}>Add a cost or windfall</button>
 
     <h3>Living off it</h3>

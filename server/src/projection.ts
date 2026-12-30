@@ -23,7 +23,8 @@ export interface Plan {
   holdings: HoldingRule[];
   /** `yearly` is in today's money and after tax. */
   spending: { from: number; yearly: number; tax: number } | null;
-  events: { year: number; label: string; cents: number }[];
+  /** With `projectId`, the name and cost are the project's. */
+  events: { year: number; label: string; cents: number; projectId?: number }[];
   drop: { year: number; pct: number } | null;
 }
 export interface Goal { id: number; name: string; cents: number; basis: 'net' | 'investments'; year: number | null; inflate: number }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { CashChart, YearsChart } from '../charts';
 import { api, day, money, pct, price, qty, signed, toCents, todayIso, useApi } from '../lib';
 import { Card, Confirm, Dialog, Field, Form, LoadError, Notice } from '../ui';
+import { ProjectDialog } from './Projects';
 
 const short = (iso: string) => new Date(iso + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const dollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace(/\.00$/, ''));
@@ -254,34 +255,23 @@ function LoanDialog({ loan, close, saved }: any) {
   );
 }
 
-function ProjectDialog({ project: p, close, saved }: any) {
-  const [name, setName] = useState(p?.name ?? ''), [cents, setCents] = useState(dollars(p?.cents)), [done, setDone] = useState(!!p?.done);
-  return (
-    <Dialog title={p ? `Edit ${p.name}` : 'Add project'} onClose={close}>
-      <Form submit="Save project" onSubmit={async () => { await api(p ? `/cash/projects/${p.id}` : '/cash/projects', p ? 'PUT' : 'POST', { name, cents: Math.abs(amount(cents, 'the cost')), done }); saved(); }} danger={p && <Confirm label="Delete" sure={p.eventId ? 'Delete, and its event' : 'Really delete'} onConfirm={async () => { await api(`/cash/projects/${p.id}`, 'DELETE'); saved(); }} />}>
-        <Field label="Project"><input autoFocus required value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="Cost"><input inputMode="decimal" required value={cents} onChange={(e) => setCents(e.target.value)} /></Field>
-        <label className="check"><input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />Done</label>
-      </Form>
-    </Dialog>
-  );
-}
-
 function SettingsDialog({ data, year, close, saved }: any) {
-  const s = data.settings, y = data.years.find((q: any) => q.year === year);
-  const [f, setF] = useState({ date: s.start.date, start: dollars(s.start.cents), cushion: dollars(s.cushion), main: y.main, side: y.side ?? '', goal: y.target?.name ?? '', cost: dollars(y.target?.cents) });
+  const s = data.settings, y = data.years.find((q: any) => q.year === year), t = s.years[year]?.target, linked = data.projects.find((p: any) => p.id === t?.projectId);
+  const [f, setF] = useState({ date: s.start.date, start: dollars(s.start.cents), cushion: dollars(s.cushion), main: y.main, side: y.side ?? '', pick: linked ? String(linked.id) : t ? 'other' : '', goal: linked ? '' : t?.name ?? '', cost: linked ? '' : dollars(t?.cents) });
+  const project = data.projects.find((p: any) => String(p.id) === f.pick);
   const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value });
   return (
     <Dialog title="Cash plan settings" onClose={close}>
       <Form submit="Save settings" onSubmit={async () => {
-        if (!f.goal.trim() !== !f.cost.trim()) throw new Error('Give what you’re saving for both a name and a cost, or leave both empty.');
-        const target = f.goal.trim() ? { name: f.goal.trim(), cents: amount(f.cost, 'the cost') } : null;
+        const target = project ? { name: project.name, cents: project.cents, projectId: project.id } : f.pick ? { name: f.goal.trim(), cents: Math.abs(amount(f.cost, 'the cost')) } : null;
         await api('/cash/settings', 'PUT', { start: { date: f.date, cents: amount(f.start, 'the balance') }, cushion: amount(f.cushion || '0', 'the cushion'), years: { ...s.years, [year]: { main: f.main.trim(), side: f.side.trim() || null, target } } }); saved();
       }}>
         <div className="two"><Field label="The plan starts on"><input type="date" required value={f.date} onChange={set('date')} /></Field><Field label="Balance that day"><input inputMode="decimal" required value={f.start} onChange={set('start')} /></Field></div>
         <Field label="Cushion" hint="You get a warning when the balance goes below this."><input inputMode="decimal" value={f.cushion} onChange={set('cushion')} /></Field>
         <h3>Only for {year}</h3>
         <div className="two"><Field label="Name of the fund"><input required value={f.main} onChange={set('main')} /></Field><Field label="Second fund (optional)"><input value={f.side} onChange={set('side')} /></Field></div>
-        <div className="two"><Field label="Saving for (optional)"><input value={f.goal} onChange={set('goal')} /></Field><Field label="What it costs"><input inputMode="decimal" value={f.cost} onChange={set('cost')} /></Field></div>
+        <Field label="Saving for" hint={project ? project.done || (project.date && +project.date.slice(0, 4) <= year) ? 'This project is done or has a date in the plan, so its cost is already in the balance.' : `Its cost, ${money(project.cents)}, comes from Projects.` : undefined}><select value={f.pick} onChange={set('pick')}><option value="">Nothing in particular</option>{data.projects.filter((p: any) => !p.done || p.id === linked?.id).map((p: any) => <option key={p.id} value={p.id}>{p.name}, {money(p.cents)}</option>)}<option value="other">Something else</option></select></Field>
+        {f.pick === 'other' && <div className="two"><Field label="What it is"><input required value={f.goal} onChange={set('goal')} /></Field><Field label="What it costs"><input inputMode="decimal" required value={f.cost} onChange={set('cost')} /></Field></div>}
       </Form>
     </Dialog>
   );

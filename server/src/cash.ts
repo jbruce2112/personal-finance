@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { getSetting, securityKey, setSetting, type Db } from './db.js';
 import { body, HttpError } from './http.js';
 import { isoDate, today } from './import/values.js';
+import { allProjects, itemsByProject, listProjects, relinkPlans, saveItems, type CashProject, type ProjectItem } from './projects.js';
 import { Valuer } from './valuation.js';
 
 /**
@@ -14,10 +15,10 @@ import { Valuer } from './valuation.js';
 export type CashKind = 'amount' | 'project' | 'vest' | 'payment' | 'extra' | 'move';
 export interface CashEvent { id: number; date: string; kind: CashKind; name: string; cents: number | null; key: string | null; shares: number | null; keep: number | null; project_id: number | null }
 export interface CashCheck { id: number; date: string; of: 'fund' | 'loan'; cents: number }
-export interface CashProject { id: number; name: string; cents: number; done: number }
 /** `cents` was owed at the end of `date`. Payments follow by themselves every month from `next`, until it's paid off. */
 export interface CashLoan { name: string; cents: number; date: string; rate: number; payment: number; paymentName: string; next: string; number: number }
-export interface CashYearSetup { main: string; side: string | null; target: { name: string; cents: number } | null }
+/** `target` is what the year saves for. With `projectId`, its name and cost are the project's. */
+export interface CashYearSetup { main: string; side: string | null; target: { name: string; cents: number; projectId?: number } | null }
 export interface CashSettings { start: { date: string; cents: number } | null; cushion: number; loan: CashLoan | null; years: Record<string, CashYearSetup> }
 export interface CashInput { settings: CashSettings; events: CashEvent[]; checks: CashCheck[]; projects: CashProject[]; now: string; price: (key: string, date: string) => number | null }
 
@@ -66,6 +67,13 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order || a.id - b.id);
 
+  /** Once a project is done or has its own date by then, the balance already has its cost, so there is nothing left to save for. */
+  const targetOf = (t: CashYearSetup['target'], year: number) => {
+    const p = t?.projectId && projects.find((x) => x.id === t.projectId);
+    if (!p) return t;
+    return p.done || used.some((e) => e.project_id === p.id && +e.date.slice(0, 4) <= year) ? null : { name: p.name, cents: p.cents, projectId: p.id };
+  };
+
   let bal = start.cents, side = 0, owed: number | null = loan && loan.date < start.date ? loan.cents : null, payoff: string | null = null, at = 0;
   const years: CashYear[] = [], results: CheckResult[] = [];
   for (let year = firstYear; year <= lastYear; year++) {
@@ -112,7 +120,7 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
     const left = seen.filter((r) => r.date >= now), here = +now.slice(0, 4) === year, past = seen.filter((r) => r.date < now);
     // Today's balance is part of what's ahead, even if nothing happens today.
     const carried = here && past.length && !real.has(now) ? [{ ...past.at(-1)!, date: now, name: '' }] : [], open = [...carried, ...left], under = open.filter((r) => r.balance < s.cushion);
-    years.push({ ...setup, year, start: y0, end: bal, saved, loanStart, loanEnd: owed, sideEnd: side, low: lowest(seen), ahead: here ? lowest(open) : null, under: under.length ? { count: under.length, first: under[0].date, today: under[0] === carried[0] } : null, rows });
+    years.push({ ...setup, target: targetOf(setup.target, year), year, start: y0, end: bal, saved, loanStart, loanEnd: owed, sideEnd: side, low: lowest(seen), ahead: here ? lowest(open) : null, under: under.length ? { count: under.length, first: under[0].date, today: under[0] === carried[0] } : null, rows });
   }
   return { years, checks: results, payoff };
 }
@@ -124,14 +132,17 @@ const obj = (properties: Record<string, unknown>, required = Object.keys(propert
 const orNull = (x: Record<string, unknown>) => ({ anyOf: [{ type: 'null' }, x] });
 const eventFields = { date, kind: { type: 'string', enum: ['amount', 'project', 'vest', 'payment', 'extra', 'move'] }, name: text, cents: money, symbol: { type: 'string', maxLength: 12 }, shares: { type: 'number', exclusiveMinimum: 0, maximum: 1e9 }, keep: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, projectId: { type: 'integer' } };
 const loanSchema = obj({ name: named, cents: owedCents, date, rate: { type: 'number', minimum: 0, maximum: 1 }, payment: positive, paymentName: named, next: date, number: { type: 'integer', minimum: 1, maximum: 10000 } });
-const yearSchema = obj({ main: named, side: orNull(named), target: orNull(obj({ name: named, cents: positive })) });
-const settingsFields = { start: orNull(obj({ date, cents: money })), cushion: { ...positive, minimum: 0 }, loan: orNull(loanSchema), years: { type: 'object', maxProperties: 100, propertyNames: { pattern: '^\\d{4}$' }, additionalProperties: yearSchema } };
+/** In the app a target points at a project by id, and in a file by its place in the list. */
+const yearSchema = (link: string) => obj({ main: named, side: orNull(named), target: orNull(obj({ name: named, cents: owedCents, [link]: { type: 'integer', minimum: 0 } }, ['name', 'cents'])) });
+const yearsSchema = (link: string) => ({ type: 'object', maxProperties: 100, propertyNames: { pattern: '^\\d{4}$' }, additionalProperties: yearSchema(link) });
+const itemsSchema = { type: 'array', maxItems: 200, items: obj({ name: named, cents: money, done: { type: 'boolean' } }, ['name', 'cents']) };
+const settingsFields = { start: orNull(obj({ date, cents: money })), cushion: { ...positive, minimum: 0 }, loan: orNull(loanSchema), years: yearsSchema('projectId') };
 const checkFields = { date, of: { type: 'string', enum: ['fund', 'loan'] }, cents: money };
 const priceFields = { symbol: { ...named, maxLength: 12 }, price: { type: 'number', exclusiveMinimum: 0, maximum: 1e9 } };
 const { projectId: _, ...fileEvent } = eventFields;
 const fileSchema = obj({
-  ...settingsFields, prices: { type: 'array', maxItems: 50, items: obj({ ...priceFields, date }) },
-  projects: { type: 'array', maxItems: 500, items: obj({ name: named, cents: owedCents, done: { type: 'boolean' } }) },
+  ...settingsFields, years: yearsSchema('project'), prices: { type: 'array', maxItems: 50, items: obj({ ...priceFields, date }) },
+  projects: { type: 'array', maxItems: 500, items: obj({ name: named, cents: owedCents, done: { type: 'boolean' }, items: itemsSchema }, ['name', 'cents', 'done']) },
   events: { type: 'array', maxItems: 5000, items: obj({ ...fileEvent, project: { type: 'integer', minimum: 0 } }, ['date', 'kind']) },
   checks: { type: 'array', maxItems: 5000, items: obj(checkFields) },
 }, ['start', 'events']);
@@ -143,7 +154,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   const settings = () => ({ ...DEFAULTS, ...getSetting<Partial<CashSettings>>(db, 'cash', {}) });
   const events = () => db.prepare('SELECT * FROM cash_events ORDER BY date, id').all() as CashEvent[];
   const checks = () => db.prepare('SELECT * FROM cash_checks ORDER BY date, id').all() as CashCheck[];
-  const projects = () => db.prepare('SELECT * FROM cash_projects ORDER BY id').all() as CashProject[];
+  const projects = () => allProjects(db);
   const need = <T>(table: 'cash_events' | 'cash_checks' | 'cash_projects', id: unknown) => {
     const r = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(Number(id)) as T | undefined;
     if (!r) throw new HttpError(404, 'That is no longer in the cash plan.');
@@ -195,11 +206,11 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     return runCash({ settings: settings(), events: events(), checks: checks(), projects: projects(), now, price, ...change });
   };
   app.get('/api/cash', { schema: { querystring: { type: 'object', properties: { drop: { type: 'number', minimum: 0, maximum: 0.95 } } } } }, async (req) => {
-    const now = today(), v = new Valuer(db), evs = events(), when = new Map(evs.filter((e) => e.project_id).map((e) => [e.project_id, e]));
+    const now = today(), v = new Valuer(db), evs = events();
     return {
       today: now, settings: settings(), events: evs, ...run((req.query as any).drop),
       stocks: [...new Set(evs.flatMap((e) => (e.kind === 'vest' ? [e.key!] : [])))].map((key) => ({ key, symbol: key.slice(2), price: v.price(key, now)?.price ?? null, date: v.price(key, now)?.date ?? null })),
-      projects: projects().map((p) => ({ ...p, done: !!p.done, eventId: when.get(p.id)?.id ?? null, date: when.get(p.id)?.date ?? null })),
+      projects: listProjects(db),
     };
   });
   /** What one change would do, without saving it. */
@@ -223,7 +234,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     db.prepare(`UPDATE cash_events SET ${COLS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...COLS.map((c) => e[c]), id);
     return { ok: true };
   });
-  for (const [path, table] of [['events', 'cash_events'], ['checks', 'cash_checks'], ['projects', 'cash_projects']] as const)
+  for (const [path, table] of [['events', 'cash_events'], ['checks', 'cash_checks']] as const)
     app.delete(`/api/cash/${path}/:id`, async (req) => { db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(need<{ id: number }>(table, (req.params as any).id).id); return { ok: true }; });
   /** Adds the year after the last one, with the same events except one-offs: projects and extra loan payments. */
   app.post('/api/cash/years', async (req) => {
@@ -268,13 +279,39 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   });
 
   // ---- Projects ----
-  const projectFields = { name: named, cents: owedCents, done: { type: 'boolean' } };
-  app.post('/api/cash/projects', body(projectFields, ['name', 'cents']), async (req) => { const b = req.body as any; return { id: Number(db.prepare('INSERT INTO cash_projects (name, cents, done) VALUES (?, ?, ?)').run(b.name.trim(), b.cents, +!!b.done).lastInsertRowid) }; });
+  const projectFields = { name: named, cents: owedCents, done: { type: 'boolean' }, items: itemsSchema };
+  /** What a project costs: the sum of its lines, or the figure given when it has none. */
+  const costOf = (items: ProjectItem[] | undefined, cents: number) => {
+    if (!items?.length) return cents;
+    const sum = items.reduce((s, i) => s + i.cents, 0);
+    if (sum < 0) throw new HttpError(400, 'The lines add up to less than zero.');
+    return sum;
+  };
+  const addProject = (b: { name: string; cents: number; done?: boolean; items?: ProjectItem[] }) => {
+    const id = Number(db.prepare('INSERT INTO cash_projects (name, cents, done) VALUES (?, ?, ?)').run(b.name.trim(), costOf(b.items, b.cents), +!!b.done).lastInsertRowid);
+    saveItems(db, id, b.items ?? []);
+    return id;
+  };
+  app.get('/api/projects', async () => ({ projects: listProjects(db) }));
+  app.post('/api/cash/projects', body(projectFields, ['name', 'cents']), async (req) => ({ id: db.transaction(() => addProject(req.body as any))() }));
   app.put('/api/cash/projects/:id', body(projectFields, ['name', 'cents', 'done']), async (req) => {
-    const p = need<CashProject>('cash_projects', (req.params as any).id), b = req.body as any;
+    const p = need<CashProject>('cash_projects', (req.params as any).id), b = req.body as any, items: ProjectItem[] | undefined = b.items ?? itemsByProject(db).get(p.id);
     db.transaction(() => {
-      db.prepare('UPDATE cash_projects SET name = ?, cents = ?, done = ? WHERE id = ?').run(b.name.trim(), b.cents, +b.done, p.id);
+      if (b.items) saveItems(db, p.id, b.items);
+      db.prepare('UPDATE cash_projects SET name = ?, cents = ?, done = ? WHERE id = ?').run(b.name.trim(), costOf(items, b.cents), +b.done, p.id);
       db.prepare('UPDATE cash_events SET name = ? WHERE project_id = ? AND name = ?').run(b.name.trim(), p.id, p.name);
+    })();
+    return { ok: true };
+  });
+
+  app.delete('/api/cash/projects/:id', async (req) => {
+    const p = need<CashProject>('cash_projects', (req.params as any).id), s = settings();
+    db.transaction(() => {
+      // Whatever counted on the project keeps its last name and cost.
+      relinkPlans(db, [p], () => undefined);
+      if (Object.values(s.years).some((y) => y.target?.projectId === p.id))
+        setSetting(db, 'cash', { ...s, years: Object.fromEntries(Object.entries(s.years).map(([k, y]) => [k, y.target?.projectId === p.id ? { ...y, target: { name: p.name, cents: p.cents } } : y])) });
+      db.prepare('DELETE FROM cash_projects WHERE id = ?').run(p.id);
     })();
     return { ok: true };
   });
@@ -289,6 +326,8 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
       if (early) throw new HttpError(400, `There is an event on ${early.date}, before that start. Delete it first, or start earlier.`);
     }
     if (b.loan) checkLoan(b.loan);
+    const known = new Set(projects().map((p) => p.id));
+    for (const y of Object.values(b.years ?? {})) if (y.target?.projectId && !known.has(y.target.projectId)) y.target = { name: y.target.name, cents: y.target.cents };
     setSetting(db, 'cash', { ...s, ...b });
     return { ok: true };
   });
@@ -297,11 +336,12 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
 
   // ---- Files ----
   app.get('/api/cash/export', async (_req, reply) => {
-    const s = settings(), ps = projects(), v = new Valuer(db), evs = events(), keys = [...new Set(evs.flatMap((e) => (e.key ? [e.key] : [])))];
+    const s = settings(), ps = projects(), items = itemsByProject(db), v = new Valuer(db), evs = events(), keys = [...new Set(evs.flatMap((e) => (e.key ? [e.key] : [])))];
     const cashPlan = {
-      start: s.start, cushion: s.cushion, loan: s.loan, years: s.years,
+      start: s.start, cushion: s.cushion, loan: s.loan,
+      years: Object.fromEntries(Object.entries(s.years).map(([k, { target: t, ...y }]) => { const i = t?.projectId ? ps.findIndex((p) => p.id === t.projectId) : -1; return [k, { ...y, target: t && (i < 0 ? { name: t.name, cents: t.cents } : { name: ps[i].name, cents: ps[i].cents, project: i }) }]; })),
       prices: keys.flatMap((k) => { const p = v.price(k, today()); return p ? [{ symbol: k.startsWith('C:') ? `${k.slice(2)}-USD` : k.slice(2), date: p.date, price: p.price }] : []; }),
-      projects: ps.map((p) => ({ name: p.name, cents: p.cents, done: !!p.done })),
+      projects: ps.map((p) => ({ name: p.name, cents: p.cents, done: !!p.done, ...(items.has(p.id) && { items: items.get(p.id) }) })),
       events: evs.map((e) => ({ date: e.date, kind: e.kind, name: e.name, ...(e.cents !== null && { cents: e.cents }), ...(e.key && { symbol: e.key.startsWith('C:') ? `${e.key.slice(2)}-USD` : e.key.slice(2), shares: e.shares, keep: e.keep }), ...(e.project_id && { project: ps.findIndex((p) => p.id === e.project_id) }) })),
       checks: checks().map(({ date, of, cents }) => ({ date, of, cents })),
     };
@@ -313,10 +353,14 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     if (!f.start) throw new HttpError(400, 'That file has no starting balance.');
     if (settings().start && !replace) throw new HttpError(409, 'You already have a cash plan.');
     db.transaction(() => {
+      const before = projects();
       db.exec('DELETE FROM cash_events; DELETE FROM cash_checks; DELETE FROM cash_projects;');
       realDay(f.start.date);
-      setSetting(db, 'cash', { start: f.start, cushion: f.cushion ?? DEFAULTS.cushion, loan: checkLoan(f.loan ?? null), years: f.years ?? {} });
-      const ids = (f.projects ?? []).map((p: any) => Number(db.prepare('INSERT INTO cash_projects (name, cents, done) VALUES (?, ?, ?)').run(p.name.trim(), p.cents, +p.done).lastInsertRowid));
+      const ids: number[] = (f.projects ?? []).map(addProject), now = projects();
+      // Plans on the Plan page follow a project of the same name into the new list.
+      relinkPlans(db, before, (p) => now.find((x) => x.name === p.name)?.id);
+      const years = Object.fromEntries(Object.entries((f.years ?? {}) as Record<string, any>).map(([k, { target: t, ...y }]) => [k, { ...y, target: t && { name: t.name, cents: t.cents, ...(ids[t.project] && { projectId: ids[t.project] }) } }]));
+      setSetting(db, 'cash', { start: f.start, cushion: f.cushion ?? DEFAULTS.cushion, loan: checkLoan(f.loan ?? null), years });
       for (const e of f.events) insert(once(row({ ...e, projectId: ids[e.project] ?? -1 }, f.start.date)));
       for (const c of f.checks ?? []) db.prepare('INSERT OR REPLACE INTO cash_checks (date, of, cents) VALUES (?, ?, ?)').run(realDay(c.date), c.of, c.cents);
       // A price the app already has is newer, or came from a better source.

@@ -96,6 +96,13 @@ CREATE TABLE cash_events (
 CREATE INDEX cash_events_date ON cash_events(date);
 CREATE INDEX cash_events_project ON cash_events(project_id);
 CREATE TABLE cash_checks (id INTEGER PRIMARY KEY, date TEXT NOT NULL, of TEXT NOT NULL, cents INTEGER NOT NULL, UNIQUE (date, of));
+`, `
+-- What a project's cost is made of. While it has lines, cash_projects.cents is their sum.
+CREATE TABLE cash_project_items (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES cash_projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, cents INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX cash_project_items_project ON cash_project_items(project_id);
 `];
 
 /** `beforeUpgrade` runs when an existing database is about to be changed. If it throws, nothing is changed. */
