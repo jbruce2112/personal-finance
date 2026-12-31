@@ -79,9 +79,8 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(text("$9,876").exists)
         picture("7c Cash events")
 
-        app.tabBars.buttons["More"].tap()
-        XCTAssertTrue(app.buttons["Holdings"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Holdings"].firstMatch.tap()
+        XCTAssertFalse(app.tabBars.buttons["More"].exists)
+        app.tabBars.buttons["Holdings"].tap()
         XCTAssertTrue(text("VTI").waitForExistence(timeout: 10))
         picture("8 Holdings")
 
@@ -116,9 +115,9 @@ final class FinanceUITests: XCTestCase {
         // The sign-in is kept across launches.
         app.terminate(); app.launchArguments = []; app.launch()
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
-        app.tabBars.buttons["More"].tap()
-        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Settings"].firstMatch.tap()
+        app.navigationBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        picture("9b Settings")
         app.buttons["Sign out"].firstMatch.tap()
         let confirm = app.buttons["Sign out and clear"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
