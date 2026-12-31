@@ -31,6 +31,8 @@ extension AccountGroup {
 struct Loaded<T: Decodable, Content: View>: View {
     let path: String
     @ViewBuilder let content: (T) -> Content
+    /// For a screen that needs the data outside its list, such as in a toolbar.
+    var onLoad: ((T) -> Void)? = nil
     @Environment(Session.self) private var session
     @State private var loader = Loader<T>()
 
@@ -59,11 +61,16 @@ struct Loaded<T: Decodable, Content: View>: View {
                 } else { ProgressView() }
             }
         }
-        .task(id: Key(path: path, version: session.version)) { await loader.load(path, session) }
+        .task(id: Key(path: path, version: session.version)) { await load() }
         .refreshable {
             // SwiftUI may cancel a refresh when the list redraws, so the request runs in a task of its own.
-            await Task { await loader.load(path, session) }.value
+            await Task { await load() }.value
         }
+    }
+
+    private func load() async {
+        await loader.load(path, session)
+        if let v = loader.value { onLoad?(v) }
     }
 }
 

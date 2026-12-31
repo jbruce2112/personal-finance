@@ -9,7 +9,7 @@ export function Overview() {
   const [range, setRange] = useState('all'), { data: o, error, reload } = useApi(`/overview?range=${range}`), [adding, setAdding] = useState(false);
   if (error) return <LoadError error={error} retry={reload} />;
   if (!o) return null;
-  const open = o.accounts.filter((a: any) => !a.closed), add = adding && <AddAccount onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />;
+  const open = o.accounts.filter((a: any) => !a.closed), due = open.filter((a: any) => a.due).length, add = adding && <AddAccount onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />;
   if (!o.accounts.length) return (
     <Card className="empty">
       <h1>See your net worth</h1><p className="muted">Import a file from your bank or brokerage, or add an account and type its balance.</p>
@@ -19,6 +19,7 @@ export function Overview() {
   return (
     <>
       {o.backupFailed && <Notice tone="warn">The last automatic backup didn’t work. <a href="#/settings">See backups</a></Notice>}
+      {due > 0 && <div className="nudge card"><span><b>Monthly check-in</b><small className="muted">{due === 1 ? '1 account needs' : `${due} accounts need`} an update.</small></span><a className="button primary" href="#/checkin">Check in</a></div>}
       <Card>
         <div className="hero">
           <div><span className="muted">Net worth</span><h1>{money(o.net)}</h1></div>
@@ -39,11 +40,11 @@ export function Overview() {
         </Card>
       </div>
       <section className="accounts">
-        <header><h2>Accounts</h2><button onClick={() => setAdding(true)}>Add account</button></header>
+        <header><h2>Accounts</h2><div className="row"><a className="button" href="#/checkin">Update balances</a><button onClick={() => setAdding(true)}>Add account</button></div></header>
         {GROUPS.map((g) => {
           const list = open.filter((a: any) => a.group === g.id).sort((a: any, b: any) => Math.abs(b.cents ?? 0) - Math.abs(a.cents ?? 0));
           return list.length > 0 && <Card key={g.id} className="group"><h3><i style={{ background: g.color }} />{g.label}<span>{money(isDebt(list[0].kind) ? -o.byGroup.debt : o.byGroup[g.id])}</span></h3>
-            <ul className="list">{list.map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span><b>{a.name}</b><small className="muted">{KINDS[a.kind]} · {a.asOf ? `as of ${day(a.asOf)}` : 'no balance yet, so it isn’t counted'}{a.asOf && Date.parse(todayIso()) - Date.parse(a.asOf) > 45 * 864e5 && <em className="stale"> · needs an update</em>}</small></span><span>{money(a.cents === null ? null : isDebt(a.kind) ? -a.cents : a.cents)}</span></a></li>)}</ul></Card>;
+            <ul className="list">{list.map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span><b>{a.name}</b><small className="muted">{KINDS[a.kind]} · {a.asOf ? `as of ${day(a.asOf)}` : 'no balance yet, so it isn’t counted'}{a.asOf && a.due && <em className="stale"> · needs an update</em>}</small></span><span>{money(a.cents === null ? null : isDebt(a.kind) ? -a.cents : a.cents)}</span></a></li>)}</ul></Card>;
         })}
         {o.accounts.some((a: any) => a.closed) && <Card><details><summary>Closed accounts</summary><ul className="list">{o.accounts.filter((a: any) => a.closed).map((a: any) => <li key={a.id}><a href={`#/account/${a.id}`}><span>{a.name}</span><span>{money(a.cents)}</span></a></li>)}</ul></details></Card>}
       </section>
