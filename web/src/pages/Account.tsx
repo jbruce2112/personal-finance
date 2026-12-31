@@ -1,21 +1,28 @@
 import { useState } from 'react';
-import { api, day, isDebt, isInvestment, KINDS, money, price, qty, toCents, todayIso, useApi } from '../lib';
+import { api, day, isDebt, isInvestment, KINDS, money, pct, price, qty, toCents, todayIso, useApi } from '../lib';
+import { Donut, type Slice } from '../charts';
 import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
-export function AccountPage({ id }: { id: number }) {
+export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
   const [offset, setOffset] = useState(0), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | null>(null);
-  if (error) return <LoadError error={error} retry={reload}> <a href="#/">Back to overview</a></LoadError>;
+  const from = back === '/' ? 'Overview' : 'Holdings';
+  if (error) return <LoadError error={error} retry={reload}> <a href={`#${back}`}>Back to {from.toLowerCase()}</a></LoadError>;
   if (!a) return null;
   const sign = isDebt(a.kind) ? -1 : 1, close = () => setOpen(null), done = () => { close(); reload(); };
+  // Lots of one holding share a slice.
+  const held = new Map<string, Slice>();
+  for (const p of a.positions ?? []) { const s = held.get(p.key); if (s) s.cents += p.cents; else held.set(p.key, { key: p.key, label: p.symbol || p.name, cents: p.cents }); }
+  const slices = [...held.values()];
   return (
     <>
-      <p><a href="#/">← Overview</a></p>
+      <p><a href={`#${back}`}>← {from}</a></p>
       <Card>
         <div className="hero"><div><span className="muted">{a.name} · {KINDS[a.kind]}{a.closed ? ' · closed' : ''}</span><h1>{money(a.cents === null ? null : a.cents * sign, true)}</h1><span className="muted">{a.asOf ? `As of ${day(a.asOf)}` : 'No balance yet, so it isn’t counted. Add one to include it'}{isDebt(a.kind) ? ', amount you owe' : ''}</span></div>
           <div className="row">{isInvestment(a.kind) && <button onClick={() => setOpen('holdings')}>Edit holdings</button>}<button onClick={() => setOpen('balance')}>Add a balance</button><button onClick={() => setOpen('edit')}>Account details</button></div></div>
       </Card>
-      {a.positions && <Card title="Holdings"><div className="scroll"><table><thead><tr><th>Holding</th><th className="n">Quantity</th><th className="n">Price</th><th className="n">Value</th></tr></thead><tbody>
-        {a.positions.map((p: any) => <tr key={p.id}><td><b>{p.symbol || p.name}</b>{p.symbol && p.name && <small className="muted block">{p.name}</small>}</td><td className="n">{qty(p.quantity)}</td><td className="n">{price(p.current)}</td><td className="n">{money(p.cents, true)}</td></tr>)}</tbody></table></div></Card>}
+      {slices.filter((s) => s.cents > 0).length > 1 && <Card title="Breakdown"><Donut slices={slices} label={`Holdings in ${a.name}`} /></Card>}
+      {a.positions && <Card title="Holdings"><div className="scroll"><table><thead><tr><th>Holding</th><th className="n">Quantity</th><th className="n">Price</th><th className="n">Value</th><th className="n">Share</th></tr></thead><tbody>
+        {a.positions.map((p: any) => <tr key={p.id}><td><b>{p.symbol || p.name}</b>{p.symbol && p.name && <small className="muted block">{p.name}</small>}</td><td className="n">{qty(p.quantity)}</td><td className="n">{price(p.current)}</td><td className="n">{money(p.cents, true)}</td><td className="n muted">{pct(p.cents / (a.cents || 1))}</td></tr>)}</tbody></table></div></Card>}
       {a.transactionCount > 0 && <Card title={`Transactions (${a.transactionCount.toLocaleString()})`}>
         {isInvestment(a.kind) && <p className="muted">For reference. This account’s value comes from its holdings.</p>}
         <div className="scroll"><table><thead><tr><th>Date</th><th>Description</th><th className="n">Amount</th></tr></thead><tbody>{a.transactions.map((t: any) => <tr key={t.id}><td className="nowrap">{day(t.date)}</td><td>{t.payee}{(t.category || t.memo) && <small className="muted block">{[t.category, t.memo].filter(Boolean).join(' · ')}</small>}</td><td className="n">{money(t.cents, true)}</td></tr>)}</tbody></table></div>
@@ -25,7 +32,7 @@ export function AccountPage({ id }: { id: number }) {
       {open === 'balance' && <AddBalance a={a} sign={sign} onClose={close} onDone={done} />}
       {open === 'holdings' && <EditHoldings a={a} onClose={close} onDone={done} />}
       {open === 'area' && <ChooseArea a={a} onClose={close} onDone={done} />}
-      {open === 'edit' && <EditAccount a={a} onClose={close} onDone={done} />}
+      {open === 'edit' && <EditAccount a={a} onClose={close} onDone={done} back={back} />}
     </>
   );
 }
@@ -85,10 +92,10 @@ function EditHoldings({ a, onClose, onDone }: any) {
       <td>{i < rows.length - 1 && <button type="button" className="icon" aria-label={`Remove row ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>}</td></tr>)}</tbody></table></div></Form></Dialog>;
 }
 
-function EditAccount({ a, onClose, onDone }: any) {
+function EditAccount({ a, onClose, onDone, back }: any) {
   const [f, set] = useState({ name: a.name, kind: a.kind, closed: a.closed }), turns = isDebt(f.kind) !== isDebt(a.kind) && a.balances.length > 0;
   return <Dialog title="Account details" onClose={onClose}><Form submit="Save" onSubmit={async () => { await api(`/accounts/${a.id}`, 'PATCH', f); onDone(); }}
-    danger={<Confirm label="Delete account" sure="Delete it and all its history?" onConfirm={async () => { await api(`/accounts/${a.id}`, 'DELETE'); location.hash = '/'; }} />}>
+    danger={<Confirm label="Delete account" sure="Delete it and all its history?" onConfirm={async () => { await api(`/accounts/${a.id}`, 'DELETE'); location.hash = back; }} />}>
     <Field label="Name"><input required maxLength={100} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field><Field label="Type"><KindSelect value={f.kind} onChange={(kind) => set({ ...f, kind })} /></Field>{turns && <p className="muted">{isDebt(f.kind) ? 'Its balances will count as money you owe.' : 'Its balances will count as money you have.'}</p>}
     <label className="check"><input type="checkbox" checked={f.closed} onChange={(e) => set({ ...f, closed: e.target.checked })} /> Closed. Its history still counts, so add a final balance of 0.</label></Form></Dialog>;
 }
