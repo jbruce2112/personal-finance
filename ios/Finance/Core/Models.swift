@@ -64,6 +64,8 @@ struct Overview: Decodable {
     let series: [Point]
     let changes: [Change]
     let goals: [Goal]
+    /// What moved net worth in the newest month with a change. An older server leaves it out.
+    let why: Period?
     /// The last automatic backup didn’t work. An older server leaves it out.
     let backupFailed: Bool?
 

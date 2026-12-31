@@ -19,6 +19,19 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try d.request(c.accounts))
     }
 
+    func testChanges() throws {
+        let c: Changes = try Client.decode(Data(#"{"by":"month","earlier":true,"periods":[{"id":"2030-01","from":"2029-12-31","to":"2030-01-31","cents":0,"parts":[]},{"id":"2030-02","from":"2030-01-31","to":"2030-02-28","cents":900,"parts":[{"id":"added","cents":-300,"items":[{"label":"Bank","cents":-300,"account":1}]},{"id":"unknown","cents":200,"items":[{"label":"Fund","cents":200,"account":2,"since":"2029-11-02"}]},{"id":"tracked","cents":1000,"items":[]},{"id":"later","cents":0,"items":[]}]},{"id":"2030-03","from":"2030-02-28","to":"2030-03-15","cents":0,"parts":[]}]}"#.utf8))
+        XCTAssertEqual(c.shown(nil)?.id, "2030-02")
+        XCTAssertEqual(c.shown("2030-03")?.id, "2030-03")
+        let p = c.periods[1]
+        XCTAssertEqual(p.name, "February 2030")
+        XCTAssertEqual(p.moved, -100)
+        XCTAssertEqual(p.charted.map(\.id), ["added", "unknown"])
+        XCTAssertEqual(p.parts.map(\.label), ["Money spent or taken out", "Can’t tell", "Newly tracked accounts", "Other"])
+        XCTAssertEqual(p.parts[1].items[0].note(from: p.from), "Since Nov 2, 2029")
+        XCTAssertNil(p.parts[1].items[0].note(from: "2029-10-31"))
+    }
+
     func testMoney() {
         XCTAssertEqual(Money.whole(123_456_789), "$1,234,568")
         XCTAssertEqual(Money.whole(-50_00), "−$50")
@@ -128,6 +141,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(o.net, o.assets + o.debts)
         XCTAssertGreaterThan(o.series.count, 30)
         XCTAssertEqual(AccountGroup.allCases.map { o.total($0) }.enumerated().reduce(0) { $0 + ($1.offset == 3 ? -$1.element : $1.element) }, o.net)
+
+        let c12: Changes = try await c.send("GET", "/changes?by=month"), all: Changes = try await c.send("GET", "/changes?by=year")
+        XCTAssertEqual(c12.periods.count, 12)
+        XCTAssertTrue(c12.earlier)
+        XCTAssertEqual(o.why?.id, c12.shown(nil)?.id)
+        XCTAssertEqual(all.periods.reduce(0) { $0 + $1.cents }, o.net)
+        XCTAssertTrue(c12.periods.flatMap(\.parts).allSatisfy { $0.kind != nil })
 
         let card = try XCTUnwrap(o.accounts.first { $0.name == "Travel card" })
         let _: Done = try await c.send("POST", "/accounts/\(card.id)/balances", body: NewBalance(cents: -50_000, date: Day.iso(.now)))

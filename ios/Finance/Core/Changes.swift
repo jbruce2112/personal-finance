@@ -1,0 +1,60 @@
+import Foundation
+
+/// What moved net worth in one month or year. The server's changes.ts says how it's split.
+struct Period: Decodable, Identifiable {
+    enum Kind: String { case added, debt, market, unknown, tracked }
+    struct Item: Decodable {
+        let label: String
+        let cents: Int
+        /// The day of the total this change started from.
+        let since: String?
+        func note(from start: String) -> String? { since.flatMap { $0 < start ? "Since \(Day.label($0))" : nil } }
+    }
+    struct Part: Decodable, Identifiable {
+        let id: String
+        let cents: Int
+        let items: [Item]
+        /// Nil for one that only a newer server knows.
+        var kind: Kind? { Kind(rawValue: id) }
+        var label: String { cents < 0 && kind == .added ? "Money spent or taken out" : cents < 0 && kind == .debt ? "New debt" : series }
+        /// Its name in a chart, where the sign is on the axis.
+        var series: String {
+            switch kind {
+            case .added: "Money added"
+            case .debt: "Debt paid off"
+            case .market: "Market moves"
+            case .unknown: "Can’t tell"
+            case .tracked: "Newly tracked accounts"
+            case nil: "Other"
+            }
+        }
+        var meaning: String {
+            switch kind {
+            case .added: "Cash that came in, less what went out, and investments you bought, less what you sold."
+            case .debt: "How much less you owe. The payments came out of your cash, so they lower the money added."
+            case .market: "Price changes of what you hold, and house prices for a home that follows them."
+            case .unknown: "Only a new total was entered here, so a gain and money you put in look the same. For an investment account, list its holdings in the web app and later changes are split."
+            case .tracked: "The first balance of an account. You had it before; the app just didn’t know about it."
+            case nil: "Update this app to see what this is."
+            }
+        }
+    }
+    let id: String
+    let from: String
+    let to: String
+    let cents: Int
+    let parts: [Part]
+
+    var name: String { id.count == 4 ? id : Day.month("\(id)-15") }
+    /// Without first balances, which aren't a change and would dwarf everything else.
+    var charted: [Part] { parts.filter { $0.kind != .tracked && $0.cents != 0 } }
+    var moved: Int { charted.reduce(0) { $0 + $1.cents } }
+}
+
+struct Changes: Decodable {
+    let periods: [Period]
+    /// There are periods before these.
+    let earlier: Bool
+    /// The one picked, or else the newest with a change.
+    func shown(_ id: String?) -> Period? { periods.first { $0.id == id } ?? periods.last { !$0.parts.isEmpty } ?? periods.last }
+}

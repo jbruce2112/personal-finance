@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { api } from './lib';
 import { AccountPage } from './pages/Account';
 import { CashPage } from './pages/Cash';
+import { ChangesPage } from './pages/Changes';
 import { CheckinPage } from './pages/Checkin';
 import { HoldingsPage } from './pages/Holdings';
 import { ImportPage } from './pages/Import';
@@ -43,8 +44,8 @@ function App() {
   const acct = /^\/(account|holdings)\/(\d+)/.exec(path), at = acct?.[1] === 'holdings' ? '/holdings' : '/';
   return (
     <>
-      <nav aria-label="Main">{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (acct && h === at) || (path === '/checkin' && h === '/') ? 'page' : undefined}>{l}</a>)}</nav>
-      <main>{acct ? <AccountPage key={acct[2]} id={+acct[2]} back={at} /> : path === '/checkin' ? <CheckinPage /> : path === '/retirement' ? <RetirementPage /> : path === '/cash' ? <CashPage /> : path === '/projects' ? <ProjectsPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
+      <nav aria-label="Main">{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (acct && h === at) || (['/checkin', '/changes'].includes(path) && h === '/') ? 'page' : undefined}>{l}</a>)}</nav>
+      <main>{acct ? <AccountPage key={acct[2]} id={+acct[2]} back={at} /> : path === '/checkin' ? <CheckinPage /> : path === '/changes' ? <ChangesPage /> : path === '/retirement' ? <RetirementPage /> : path === '/cash' ? <CashPage /> : path === '/projects' ? <ProjectsPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
     </>
   );
 }

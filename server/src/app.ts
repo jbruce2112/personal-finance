@@ -10,6 +10,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
+import { changeRoutes, latestChange } from './changes.js';
 import { checkinRoutes, isDue } from './checkin.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
@@ -133,6 +134,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return {
       ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => summarize(v, l, now)), series,
       changes: [change('1 month', back(now, 1), 10), change('This year', `${+now.slice(0, 4) - 1}-12-31`, 31), change('1 year', back(now, 12), 45)].filter(Boolean),
+      why: latestChange(v, now),
       // A list, because that's what older iPhone apps read.
       goals: goal === null ? [] : [{ id: 0, name: 'Retirement', cents: goal, basis: 'investments', year: null, current: current.investments }],
     };
@@ -220,6 +222,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return { ok: true };
   });
 
+  changeRoutes(app, db);
   planRoutes(app, db);
   retirementRoutes(app, db);
   cashRoutes(app, db);

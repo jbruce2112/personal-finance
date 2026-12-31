@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Meter, NetWorthChart, SplitBar } from '../charts';
 import { api, day, GROUPS, isDebt, KINDS, money, pct, signed, toCents, todayIso, useApi } from '../lib';
+import { periodName, WhyList } from './Changes';
 import { Card, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 const RANGES = [['1m', '1M'], ['6m', '6M'], ['ytd', 'YTD'], ['1y', '1Y'], ['5y', '5Y'], ['all', 'All']];
@@ -31,6 +32,7 @@ export function Overview() {
         <div className="seg" role="group" aria-label="Time range">{RANGES.map(([v, l]) => <button key={v} aria-pressed={range === v} onClick={() => setRange(v)}>{l}</button>)}</div>
         <NetWorthChart points={o.series} />
       </Card>
+      {o.why && <Card title={`Why it changed in ${periodName(o.why)}`} action={<a className="nowrap" href="#/changes">See every month</a>}><WhyList period={o.why} /></Card>}
       <div className="cols">
         <Card title="What you own"><SplitBar parts={GROUPS.filter((g) => g.id !== 'debt').map((g) => ({ label: g.label, color: g.color, cents: o.byGroup[g.id] }))} /></Card>
         <Card title="Goal" action={<a href="#/retirement">{o.goals.length ? 'See retirement' : 'Set a goal'}</a>}>
