@@ -111,6 +111,9 @@ UPDATE cash_events SET as_of = date('now', 'localtime');
 -- The house price index of every metro area, and the area a home's value follows. See house.ts.
 CREATE TABLE house_areas (code TEXT PRIMARY KEY, name TEXT NOT NULL, points TEXT NOT NULL);
 ALTER TABLE accounts ADD COLUMN area TEXT;
+`, `
+-- What a loan's balance goes down by each month, as JSON. See loans.ts.
+ALTER TABLE accounts ADD COLUMN loan TEXT;
 `];
 
 /** `beforeUpgrade` runs when an existing database is about to be changed. If it throws, nothing is changed. */

@@ -79,16 +79,24 @@ struct AccountDetail: Decodable {
     struct Position: Decodable, Identifiable { let id: Int; let key: String; let symbol: String; let name: String; let quantity: Double; let cents: Int; let current: Double? }
     struct Balance: Decodable, Identifiable { let id: Int; let date: String; let cents: Int }
     struct Transaction: Decodable, Identifiable { let id: Int; let date: String; let cents: Int; let payee: String; let memo: String; let category: String }
+    /// What a loan that pays itself down does next. An older server leaves it out.
+    struct Outlook: Decodable {
+        struct Payment: Decodable { let date: String; let interest: Int; let principal: Int }
+        let next: Payment?
+        let payoff: String?
+    }
     let account: Account
+    let outlook: Outlook?
     let positions: [Position]?
     let balances: [Balance]
     let transactions: [Transaction]
     let transactionCount: Int
 
-    private enum Keys: String, CodingKey { case positions, balances, transactions, transactionCount }
+    private enum Keys: String, CodingKey { case outlook, positions, balances, transactions, transactionCount }
     init(from decoder: Decoder) throws {
         account = try Account(from: decoder)
         let c = try decoder.container(keyedBy: Keys.self)
+        outlook = try c.decodeIfPresent(Outlook.self, forKey: .outlook)
         positions = try c.decodeIfPresent([Position].self, forKey: .positions)
         balances = try c.decode([Balance].self, forKey: .balances)
         transactions = try c.decode([Transaction].self, forKey: .transactions)

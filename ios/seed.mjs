@@ -21,10 +21,12 @@ await add('Emergency savings', 'savings', (i) => 14000 + 260 * i);
 const brokerage = await add('Index brokerage', 'brokerage', (i) => 60000 + 1500 * i + 3500 * Math.sin(i / 2));
 const retirement = await add('401(k)', 'retirement', (i) => 110000 + 2400 * i + 6000 * Math.sin(i / 2));
 await add('House', 'property', (i) => 410000 + 900 * i);
-await add('Home loan', 'mortgage', (i) => -(302000 - 650 * i));
+const mortgage = await add('Home loan', 'mortgage', (i) => -(302000 - 650 * i));
 await add('Travel card', 'credit_card', (i) => -(700 + 400 * Math.abs(Math.sin(i))));
 await call('PUT', `/accounts/${brokerage}/positions`, { positions: [{ symbol: 'VTI', name: 'Total Stock Market ETF', quantity: 240, price: 330.5 }, { symbol: 'ACME', name: 'Acme Corp', quantity: 120.5, price: 251.2 }, { symbol: '', name: 'Cash', quantity: 1830.44 }] });
 await call('PUT', `/accounts/${retirement}/positions`, { positions: [{ symbol: '', name: 'Target Date 2050 Trust', quantity: 6120.114, price: 32.75 }] });
+
+await call('PUT', `/accounts/${mortgage}/loan`, { loan: { rate: 0.05, payment: 190000, day: 1 } });
 
 await call('PUT', '/settings', { birthYear: y - 40 });
 

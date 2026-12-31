@@ -189,7 +189,7 @@ describe('the cash plan pages', () => {
   it('upgrades a plan without changing its shares', () => {
     const f = join(mkdtempSync(join(tmpdir(), 'pf-')), 'a.db');
     let old = openDb(f);
-    old.exec("DROP TABLE house_areas; ALTER TABLE accounts DROP COLUMN area; ALTER TABLE cash_events DROP COLUMN as_of; PRAGMA user_version = 5; INSERT INTO cash_events (date, kind, name, key, shares, keep) VALUES ('2030-01-01', 'vest', 'RSU', 'S:ACME', 10, 0.5); INSERT INTO splits VALUES ('S:ACME', '2020-01-01', 2)");
+    old.exec("DROP TABLE house_areas; ALTER TABLE accounts DROP COLUMN area; ALTER TABLE accounts DROP COLUMN loan; ALTER TABLE cash_events DROP COLUMN as_of; PRAGMA user_version = 5; INSERT INTO cash_events (date, kind, name, key, shares, keep) VALUES ('2030-01-01', 'vest', 'RSU', 'S:ACME', 10, 0.5); INSERT INTO splits VALUES ('S:ACME', '2020-01-01', 2)");
     old.close();
     old = openDb(f);
     expect(old.prepare('SELECT shares, as_of FROM cash_events').get()).toEqual({ shares: 10, as_of: today() });

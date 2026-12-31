@@ -78,6 +78,7 @@ The **Overview** says when accounts need an update. **Check in**, or **Update ba
 - Investment accounts are quantity × latest price. Their transactions are kept for reference and don't change the value.
 - With automatic prices on, a stock split multiplies the shares you held before it, so past values stay right and you don't need to edit the holding.
 - A home can follow house prices in its metro area. On the account's page, choose **Follow house prices**. The latest value you entered then moves with the Federal Housing Finance Agency's quarterly index from the day you entered it. A quarter's figure stands for the middle of that quarter, with a straight line in between, and the value holds still after the newest one. It follows the area, not your house, and small areas can swing from quarter to quarter.
+- A loan or mortgage can pay itself down. On the account's page, choose **Set up monthly payments** and enter the rate, the payment and its day of the month. From the latest balance you entered, each payment takes the month's interest out first and lowers the balance by the rest, until nothing is left. It's an estimate: enter the balance from a statement and the payments carry on from there. If you import the loan's transactions, those count up to the last one and the monthly payments take over after it. The current terms are used for the whole history between the balances you entered.
 - Debts are stored as negative numbers, so net worth is a plain sum.
 
 ## Retirement
