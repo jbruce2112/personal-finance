@@ -61,6 +61,8 @@ struct Overview: Decodable {
     let series: [Point]
     let changes: [Change]
     let goals: [Goal]
+    /// The last automatic backup didn’t work. An older server leaves it out.
+    let backupFailed: Bool?
 
     func accounts(in g: AccountGroup) -> [Account] {
         accounts.filter { !$0.closed && $0.group == g.rawValue }.sorted { abs($0.cents ?? 0) > abs($1.cents ?? 0) }
