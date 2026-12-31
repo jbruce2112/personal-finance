@@ -1,6 +1,7 @@
 // The monthly check-in. All names and numbers are made up.
 import { beforeEach, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { isDue } from '../src/checkin.js';
 import { openDb, type Db } from '../src/db.js';
 import { today } from '../src/import/values.js';
 
@@ -54,4 +55,9 @@ it('saves nothing when one of them can’t be saved', async () => {
     [{ balances: [{ id: bank, cents: 1 }, { id: 99, cents: 1 }] }, 404], [{}, 400], [{ balances: [{ id: bank, cents: 1.5 }] }, 400],
   ] as const) expect((await send('POST', '/api/checkin', body)).statusCode).toBe(code);
   expect((await call('GET', `/api/accounts/${bank}`)).cents).toBe(10000);
+});
+
+it('leaves a loan alone while it pays itself down', () => {
+  const a = { kind: 'mortgage', closed: false, asOf: ago(30) } as const, loan = { rate: 0.05, payment: 190000, day: 1 };
+  expect([isDue(a), isDue({ ...a, loan }), isDue({ ...a, loan, asOf: null })]).toEqual([true, false, true]);
 });

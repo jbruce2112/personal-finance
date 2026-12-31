@@ -68,7 +68,7 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 The **Overview** says when accounts need an update. **Check in**, or **Update balances** any time, lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.
 
-- **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that an import or an index keeps fresh isn't asked for.
+- **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that keeps itself up to date isn't asked for.
 - **No change** fills in the last balance.
 - **Investments listed by holding** follow their prices, so they need no balance. Tick **Same holdings** if you haven't bought or sold anything, or edit the list.
 

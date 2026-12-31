@@ -4,10 +4,13 @@ import { body, HttpError } from './http.js';
 import { today } from './import/values.js';
 import { Valuer, type PositionRow } from './valuation.js';
 
-/** February is the shortest gap between two monthly check-ins. A home or a car changes slowly, so twice a year is enough. */
-export const dueAfter = (kind: Kind) => (KINDS[kind] === 'property' ? 180 : 28);
+/**
+ * February is the shortest gap between two monthly check-ins. A home or a car changes slowly, so twice a year is enough.
+ * A loan that pays itself down is only as recent as its last payment, up to a month ago, and needs nothing in between.
+ */
+export const dueAfter = (a: { kind: Kind; loan?: unknown }) => (KINDS[a.kind] === 'property' || a.loan ? 180 : 28);
 const older = (d: string, days: number) => Date.parse(today()) - Date.parse(d) >= days * 864e5;
-export const isDue = (a: { kind: Kind; closed: boolean; asOf: string | null }) => !a.closed && (!a.asOf || older(a.asOf, dueAfter(a.kind)));
+export const isDue = (a: { kind: Kind; closed: boolean; asOf: string | null; loan?: unknown }) => !a.closed && (!a.asOf || older(a.asOf, dueAfter(a)));
 
 interface Summary { id: number; name: string; kind: Kind; closed: boolean; group: string; cents: number | null; asOf: string | null; due: boolean; hasPositions: boolean }
 type Row = Valuer['accounts'][number];
