@@ -1,9 +1,10 @@
 import { isInvestment, KINDS, type Db, type Kind } from './db.js';
+import { levelOn, midQuarter, type HousePoints } from './house.js';
 
-export interface Account { id: number; name: string; institution: string; kind: Kind; closed: number }
+export interface Account { id: number; name: string; institution: string; kind: Kind; closed: number; area: string | null }
 export interface PositionRow { key: string; symbol: string; name: string; quantity: number; price: number | null; factor: number; cost_cents: number | null }
 interface Anchor { date: string; id: number; cents?: number; set?: PositionRow[] }
-interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[] }
+interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[]; index: HousePoints | null }
 
 /** Last index with date <= d, or -1. */
 function lastOn(a: { date: string }[], d: string): number {
@@ -18,6 +19,7 @@ function lastOn(a: { date: string }[], d: string): number {
  * An anchor is something known to be true at the end of a day: a balance, or a full list of holdings.
  * Bank, card and loan accounts move from the anchor by their transactions, in both directions.
  * Investment accounts move by price only; their transactions are kept for reference.
+ * A home that follows an area's house price index moves by the index from its latest anchor.
  */
 export class Valuer {
   readonly accounts: Loaded[];
@@ -37,11 +39,13 @@ export class Valuer {
       if (l) l.push(p); else this.prices.set(p.key, [p]);
     }
     for (const s of db.prepare('SELECT key, date, ratio FROM splits ORDER BY date').all() as any[]) push(this.splits as Map<any, any[]>, s.key, s);
-    this.accounts = (db.prepare('SELECT id, name, institution, kind, closed FROM accounts ORDER BY id').all() as Account[]).map((account) => ({
+    const areas = new Map((db.prepare("SELECT code, points FROM house_areas WHERE code IN (SELECT area FROM accounts WHERE kind = 'property')").all() as { code: string; points: string }[]).map((a) => [a.code, JSON.parse(a.points) as HousePoints]));
+    this.accounts = (db.prepare('SELECT id, name, institution, kind, closed, area FROM accounts ORDER BY id').all() as Account[]).map((account) => ({
       account,
       // Stable sort keeps holdings after balances on the same day, so holdings win.
       anchors: (anchors.get(account.id) ?? []).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
       txns: isInvestment(account.kind) ? [] : (txns.get(account.id) ?? []),
+      index: account.kind === 'property' && account.area ? (areas.get(account.area) ?? null) : null,
     }));
   }
 
@@ -90,11 +94,17 @@ export class Valuer {
     }) : set };
   }
 
+  /** An entered value, moved by the index since its day. An estimate, so to the dollar. */
+  private moved(l: Loaded, a: Anchor, d: string): number {
+    const r = l.index ? levelOn(l.index, d) / levelOn(l.index, a.date) : 1;
+    return r === 1 ? a.cents! : Math.round((a.cents! * r) / 100) * 100;
+  }
+
   value(l: Loaded, d: string): number | null {
     const { anchors, txns } = l;
     const sum = (after: string, upTo: string) => txns.reduce((s, t) => (t.date > after && t.date <= upTo ? s + t.cents : s), 0);
     const a = anchors[lastOn(anchors, d)];
-    if (a) return a.set ? this.positions(l, d)!.rows.reduce((s, p) => s + this.positionCents(p, d), 0) : a.cents! + sum(a.date, d);
+    if (a) return a.set ? this.positions(l, d)!.rows.reduce((s, p) => s + this.positionCents(p, d), 0) : this.moved(l, a, d) + sum(a.date, d);
     // Without any known balance, transactions only say how it changed, not what it is.
     const first = anchors[0];
     if (first?.cents === undefined || !txns.length || txns[0].date > d) return null;
@@ -128,6 +138,7 @@ export class Valuer {
     for (const l of this.accounts) {
       for (const a of l.anchors) s.add(a.date);
       for (const t of l.txns) s.add(t.date);
+      if (l.index && l.anchors.length) for (const [q] of l.index) if (midQuarter(q) > l.anchors[0].date) s.add(midQuarter(q));
     }
     const held = new Set(this.accounts.flatMap((l) => l.anchors.flatMap((a) => (a.set ?? []).map((p) => p.key))));
     for (const [k, l] of this.prices) if (held.has(k)) for (const p of l) s.add(p.date);

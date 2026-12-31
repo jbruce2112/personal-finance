@@ -15,6 +15,7 @@ const app = buildApp({
 const jobs = () => {
   backups.daily(db).catch((e) => app.log.error(e, 'backup failed'));
   (app as any).refreshIfEnabled().catch((e: unknown) => app.log.error(e, 'price refresh failed'));
+  (app as any).refreshHouseIfDue().catch((e: unknown) => app.log.error(e, 'house price refresh failed'));
 };
 
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8080) });

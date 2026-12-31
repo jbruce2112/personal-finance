@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
+import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
 import { buildPreview, commitImport, undoImport, type ImportOptions } from './import/pipeline.js';
 import { ImportError } from './import/types.js';
@@ -25,9 +26,9 @@ const SESSION_DAYS = 90;
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
 const kind = { type: 'string', enum: Object.keys(KINDS) } as const;
 
-export interface AppOptions { db: Db; backups?: Backups; webDir?: string; quotes?: QuoteSource; logger?: boolean; password?: string }
+export interface AppOptions { db: Db; backups?: Backups; webDir?: string; quotes?: QuoteSource; houses?: HouseSource; logger?: boolean; password?: string }
 
-export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, password }: AppOptions): FastifyInstance {
+export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger = false, password }: AppOptions): FastifyInstance {
   const app = Fastify({ logger, bodyLimit: 5 * 1024 * 1024 });
   app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
 
@@ -100,7 +101,12 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   });
 
   // ---- Overview ----
-  const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => ({ ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: v.asOf(l), hasPositions: !!v.positions(l, d) });
+  /** A home that follows the index is as fresh as the last look at the index, even if the value was entered long ago. */
+  const asOf = (v: Valuer, l: Valuer['accounts'][number]) => {
+    const entered = v.asOf(l), checked = l.index && entered ? houseStatus(db).checked : null;
+    return checked && checked > entered! ? checked : entered;
+  };
+  const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => ({ ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: asOf(v, l), hasPositions: !!v.positions(l, d) });
   const back = (d: string, months: number) => {
     const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 - months, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(last, +d.slice(8)))!;
@@ -170,6 +176,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
     const positions = priced(v.positions(l, now)), last = positions ? null : v.lastPositions(l, now);
     return {
       ...summarize(v, l, now),
+      follows: l.account.kind === 'property' ? followed(db, l.account.area) : null,
       positions,
       // Still a good start for the next list, when a newer balance has replaced it.
       lastPositions: last && { date: last.date, rows: priced(last)! },
@@ -209,6 +216,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, logger = false, 
   planRoutes(app, db);
   retirementRoutes(app, db);
   cashRoutes(app, db);
+  houseRoutes(app, db, houses);
 
   // ---- Holdings and prices ----
   app.get('/api/holdings', async () => {

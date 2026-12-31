@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { api, day, isDebt, isInvestment, KINDS, money, price, qty, toCents, todayIso, useApi } from '../lib';
-import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError } from '../ui';
+import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function AccountPage({ id }: { id: number }) {
-  const [offset, setOffset] = useState(0), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | null>(null);
+  const [offset, setOffset] = useState(0), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | null>(null);
   if (error) return <LoadError error={error} retry={reload}> <a href="#/">Back to overview</a></LoadError>;
   if (!a) return null;
   const sign = isDebt(a.kind) ? -1 : 1, close = () => setOpen(null), done = () => { close(); reload(); };
@@ -20,19 +20,48 @@ export function AccountPage({ id }: { id: number }) {
         {isInvestment(a.kind) && <p className="muted">For reference. This account’s value comes from its holdings.</p>}
         <div className="scroll"><table><thead><tr><th>Date</th><th>Description</th><th className="n">Amount</th></tr></thead><tbody>{a.transactions.map((t: any) => <tr key={t.id}><td className="nowrap">{day(t.date)}</td><td>{t.payee}{(t.category || t.memo) && <small className="muted block">{[t.category, t.memo].filter(Boolean).join(' · ')}</small>}</td><td className="n">{money(t.cents, true)}</td></tr>)}</tbody></table></div>
         {a.transactionCount > 100 && <div className="row end"><button disabled={!offset} onClick={() => setOffset(offset - 100)}>Newer</button><button disabled={offset + 100 >= a.transactionCount} onClick={() => setOffset(offset + 100)}>Older</button></div>}</Card>}
-      {a.balances.length > 0 && <Card title="Balance history"><div className="scroll"><table><thead><tr><th>Date</th><th className="n">{isDebt(a.kind) ? 'Owed' : 'Balance'}</th><th></th></tr></thead><tbody>{a.balances.map((b: any) => <tr key={b.id}><td>{day(b.date)}</td><td className="n">{money(b.cents * sign, true)}</td><td className="n"><Confirm label="Delete" sure="Delete this balance?" onConfirm={() => api(`/balances/${b.id}`, 'DELETE').then(reload)} /></td></tr>)}</tbody></table></div></Card>}
+      {a.kind === 'property' && !a.closed && <HousePrices a={a} onChoose={() => setOpen('area')} reload={reload} />}
+      {a.balances.length > 0 && <Card title={a.follows ? 'Values you entered' : 'Balance history'}><div className="scroll"><table><thead><tr><th>Date</th><th className="n">{isDebt(a.kind) ? 'Owed' : 'Balance'}</th><th></th></tr></thead><tbody>{a.balances.map((b: any) => <tr key={b.id}><td>{day(b.date)}</td><td className="n">{money(b.cents * sign, true)}</td><td className="n"><Confirm label="Delete" sure="Delete this balance?" onConfirm={() => api(`/balances/${b.id}`, 'DELETE').then(reload)} /></td></tr>)}</tbody></table></div></Card>}
       {open === 'balance' && <AddBalance a={a} sign={sign} onClose={close} onDone={done} />}
       {open === 'holdings' && <EditHoldings a={a} onClose={close} onDone={done} />}
+      {open === 'area' && <ChooseArea a={a} onClose={close} onDone={done} />}
       {open === 'edit' && <EditAccount a={a} onClose={close} onDone={done} />}
     </>
   );
+}
+
+function HousePrices({ a, onChoose, reload }: any) {
+  const from = a.balances[0], f = a.follows;
+  return <Card title="House prices">
+    {f ? <>
+      <p>This value moves with house prices in <b>{f.name}</b>. The index is known through {f.through}.{from ? <> It starts from the {money(from.cents)} you entered for {day(from.date)}.</> : ' Add a balance to give it a starting point.'}</p>
+      <p className="muted">It follows the area, not your house. After an appraisal, add its value as a balance and the index carries on from there.</p>
+      {f.error && <Notice tone="warn">The last look for new figures didn’t work: {f.error}. The server keeps trying.</Notice>}
+      <div className="row"><button onClick={onChoose}>Change area</button><Confirm label="Stop following" sure="Go back to the value you entered?" onConfirm={() => api(`/accounts/${a.id}/area`, 'PUT', { area: null }).then(reload)} /></div>
+    </> : <>
+      <p>Let this value go up and down with house prices in your metro area. You can still enter your own value at any time.</p>
+      <button onClick={onChoose}>Follow house prices</button>
+    </>}
+  </Card>;
+}
+
+function ChooseArea({ a, onClose, onDone }: any) {
+  const { data, error, reload } = useApi('/house-areas'), [area, setArea] = useState(a.follows?.code ?? '');
+  const empty = data && !data.areas.length;
+  return <Dialog title="Follow house prices" onClose={onClose}>{error ? <LoadError error={error} retry={reload} /> : data && <Form key={String(empty)} submit={empty ? 'Get the list of areas' : 'Save'} onSubmit={async () => {
+    if (empty) { await api('/house-areas/refresh', 'POST', {}); reload(); return; }
+    await api(`/accounts/${a.id}/area`, 'PUT', { area }); onDone();
+  }}>
+    {!empty && <Field label="Metro area" hint="Listed by its largest city. Big metros are split into parts, so check for a nearby city too."><select required value={area} onChange={(e) => setArea(e.target.value)}><option value="">Choose an area</option>{data.areas.map((x: any) => <option key={x.code} value={x.code}>{x.name}</option>)}</select></Field>}
+    <p className="muted">The server downloads the Federal Housing Finance Agency’s index for every metro area from fhfa.gov, and looks for new figures once a week. They come out every quarter. Your address, your area and this value stay on your server.</p>
+  </Form>}</Dialog>;
 }
 
 function AddBalance({ a, sign, onClose, onDone }: any) {
   const [v, setV] = useState(''), [d, setD] = useState(todayIso());
   return <Dialog title="Add a balance" onClose={onClose}><Form submit="Save balance" onSubmit={async () => { const c = toCents(v); if (c === null) throw new Error('Enter the balance as a number.'); await api(`/accounts/${a.id}/balances`, 'POST', { cents: c * sign, date: d }); onDone(); }}>
     <div className="two"><Field label={sign < 0 ? 'Amount you owe' : 'Balance'}><input autoFocus required inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Field><Field label="At the end of"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field></div>
-    <p className="muted">{a.positions ? 'This account is valued from its holdings. A balance dated after them replaces that value until you update the holdings.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
+    <p className="muted">{a.follows ? 'This becomes the new starting point, and the index moves it from there.' : a.positions ? 'This account is valued from its holdings. A balance dated after them replaces that value until you update the holdings.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
 }
 
 function EditHoldings({ a, onClose, onDone }: any) {

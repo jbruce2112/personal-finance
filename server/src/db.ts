@@ -107,6 +107,10 @@ CREATE INDEX cash_project_items_project ON cash_project_items(project_id);
 -- The day a vest's share count was right. A split after it multiplies the shares.
 ALTER TABLE cash_events ADD COLUMN as_of TEXT;
 UPDATE cash_events SET as_of = date('now', 'localtime');
+`, `
+-- The house price index of every metro area, and the area a home's value follows. See house.ts.
+CREATE TABLE house_areas (code TEXT PRIMARY KEY, name TEXT NOT NULL, points TEXT NOT NULL);
+ALTER TABLE accounts ADD COLUMN area TEXT;
 `];
 
 /** `beforeUpgrade` runs when an existing database is about to be changed. If it throws, nothing is changed. */

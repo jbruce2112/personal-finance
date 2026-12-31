@@ -15,7 +15,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 /** A database as version 2 of the app left it: the tables that version 3 adds are missing. */
 const older = () => {
   const db = openDb(file);
-  db.exec("INSERT INTO accounts (name, kind) VALUES ('Old savings', 'savings'); DROP TABLE cash_events; DROP TABLE cash_checks; DROP TABLE cash_project_items; DROP TABLE cash_projects; DROP TABLE splits; DROP TABLE import_signs; DROP TABLE import_shared; DROP INDEX txn_import; PRAGMA user_version = 2;");
+  db.exec("INSERT INTO accounts (name, kind) VALUES ('Old savings', 'savings'); DROP TABLE house_areas; ALTER TABLE accounts DROP COLUMN area; DROP TABLE cash_events; DROP TABLE cash_checks; DROP TABLE cash_project_items; DROP TABLE cash_projects; DROP TABLE splits; DROP TABLE import_signs; DROP TABLE import_shared; DROP INDEX txn_import; PRAGMA user_version = 2;");
   db.close();
 };
 const version = (f: string) => { const d = new Database(f, { readonly: true }); try { return d.pragma('user_version', { simple: true }); } finally { d.close(); } };
@@ -57,7 +57,7 @@ describe('copy before an upgrade', () => {
     open(b).close();
     const [c] = b.list();
     expect(c).toMatchObject({ kind: 'upgrade', name: `before-upgrade-${today()}-v2.db` });
-    expect([version(join(folder, c.name)), version(file)]).toEqual([2, 6]);
+    expect([version(join(folder, c.name)), version(file)]).toEqual([2, 7]);
     open(b).close();
     openDb(join(dir, 'new.db'), () => { throw new Error('a new database has nothing to save'); }).close();
     expect(b.list()).toHaveLength(1);

@@ -87,7 +87,7 @@ it('upgrades a database from the first version and keeps its goal', () => {
   try {
     openDb(f).close();
     const old = new Database(f);
-    old.exec(`DROP TABLE cash_events; DROP TABLE cash_checks; DROP TABLE cash_project_items; DROP TABLE cash_projects; DROP TABLE import_shared; DROP TABLE import_signs; DROP TABLE splits; DROP INDEX txn_import; DROP TABLE goals; DROP TABLE scenarios; INSERT INTO settings VALUES ('goal', '{"cents":500000,"basis":"investments"}'); INSERT INTO accounts (name, kind) VALUES ('Mine', 'cash'); PRAGMA user_version = 1`);
+    old.exec(`DROP TABLE house_areas; ALTER TABLE accounts DROP COLUMN area; DROP TABLE cash_events; DROP TABLE cash_checks; DROP TABLE cash_project_items; DROP TABLE cash_projects; DROP TABLE import_shared; DROP TABLE import_signs; DROP TABLE splits; DROP INDEX txn_import; DROP TABLE goals; DROP TABLE scenarios; INSERT INTO settings VALUES ('goal', '{"cents":500000,"basis":"investments"}'); INSERT INTO accounts (name, kind) VALUES ('Mine', 'cash'); PRAGMA user_version = 1`);
     old.close();
     const db = openDb(f);
     expect(db.prepare('SELECT name, cents, basis, year FROM goals').all()).toEqual([{ name: 'My goal', cents: 500000, basis: 'investments', year: null }]);
