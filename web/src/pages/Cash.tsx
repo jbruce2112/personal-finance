@@ -129,9 +129,11 @@ function YearTable({ r, loan, pick }: any) {
   );
 }
 
+/** A real balance, of the fund or of the loan. */
+const isReal = (r: any) => r.kind === 'check' || r.kind === 'loan';
 function rowNote(r: any, y: any, first: number) {
   if (r.kind === 'initial') return y.year > first ? `Carried over from ${y.year - 1}` : null;
-  if (r.kind === 'check') return `Plan said ${money(r.planned)}`;
+  if (isReal(r)) return `Plan said ${money(r.planned)}`;
   if (r.kind === 'vest') return `${qty(r.shares)} shares × ${price(r.price)} × ${pct(r.keep, 0)}`;
   if (r.notNeeded) return 'The loan is already paid off';
   return [r.interest && `${money(r.interest)} interest`, r.paysOff && 'pays off the loan', r.kind === 'project' && 'Cost from Milestones'].filter(Boolean).join(', ') || null;
@@ -139,15 +141,15 @@ function rowNote(r: any, y: any, first: number) {
 
 function Events({ y, data, setOpen }: any) {
   const events = new Map(data.events.map((e: any) => [e.id, e])), cushion = data.settings.cushion, low = lowOf(y), loan = data.settings.loan;
-  const lowest = y.rows.findLastIndex((r: any) => r.date === low.date && r.balance === low.cents);
-  const edit = (r: any) => (r.kind === 'scheduled' ? () => setOpen({ is: 'loan' }) : events.has(r.id) && r.kind !== 'check' ? () => setOpen({ is: 'event', event: events.get(r.id) }) : null);
+  const lowest = y.rows.findLastIndex((r: any) => r.kind !== 'loan' && r.date === low.date && r.balance === low.cents);
+  const edit = (r: any) => (r.kind === 'scheduled' ? () => setOpen({ is: 'loan' }) : events.has(r.id) && !isReal(r) ? () => setOpen({ is: 'event', event: events.get(r.id) }) : null);
   return (
     <Card title={`${y.year} plan`} action={<button className="primary" onClick={() => setOpen({ is: 'event' })}>Add event</button>}>
       <div className="scroll"><table className="cash year"><thead><tr><th>Date</th><th>Event</th><th className="n">Amount</th><th className="n">{y.main}</th>{y.side && <th className="n">{y.side}</th>}<th className="n">Total saved</th>{!!y.loanStart && <th className="n">{loan?.name}</th>}</tr></thead>
         <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y, data.years[0].year); return (
-          <tr key={i} className={[r.kind === 'check' ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed'].filter(Boolean).join(' ')}>
+          <tr key={i} className={[isReal(r) ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed'].filter(Boolean).join(' ')}>
             <td className="nowrap">{short(r.date)}</td><td>{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}</td>
-            <td className="n">{r.kind === 'check' ? signed(r.cents) : money(r.cents)}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}
+            <td className="n">{r.kind === 'loan' ? '' : r.kind === 'check' ? signed(r.cents) : money(r.cents)}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}
           </tr>); })}</tbody></table></div>
     </Card>
   );
@@ -206,7 +208,7 @@ function EventDialog({ data, year, event: e, fill, close, saved }: any) {
     const t = setTimeout(() => api('/cash/try', 'POST', { ...(e && { id: e.id }), event: b }).then((r) => on && setLive(r), () => {}), 250);
     return () => { on = false; clearTimeout(t); };
   }, [key]);
-  const low = live?.years.find((y: any) => y.year === +f.date.slice(0, 4)), free = data.projects.filter((p: any) => !p.done && (!p.eventId || p.eventId === e?.id));
+  const low = live?.years.find((y: any) => y.year === +f.date.slice(0, 4)), free = data.projects.filter((p: any) => p.id === e?.project_id || (!p.done && !p.eventId));
   const tabs = TABS.filter(([k]) => (k !== 'extra' || data.settings.loan || kind === 'extra' || kind === 'payment') && (k !== 'move' || side || kind === 'move') && (k !== 'project' || data.projects.length));
   return (
     <Dialog title={e ? `Edit ${e.name}` : 'Add event'} onClose={close}>
