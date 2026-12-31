@@ -34,6 +34,8 @@ struct Account: Decodable, Identifiable, Hashable {
     let group: String
     let cents: Int?
     let asOf: String?
+    /// Whether the monthly check-in asks for it. An older server leaves it out.
+    let due: Bool?
 
     static let kinds = [
         "checking": "Checking", "savings": "Savings", "cash": "Cash", "brokerage": "Brokerage", "retirement": "Retirement", "hsa": "HSA", "crypto": "Crypto",
@@ -44,6 +46,7 @@ struct Account: Decodable, Identifiable, Hashable {
     /// The amount as people say it: what you owe on a debt is a plain number.
     var shown: Int? { isDebt ? cents.map { -$0 } : cents }
     func isStale(now: Date = .now) -> Bool {
+        if let due { return due && asOf != nil }
         guard let asOf, let d = Day.date(asOf) else { return false }
         return now.timeIntervalSince(d) > 45 * 86400
     }
@@ -67,6 +70,8 @@ struct Overview: Decodable {
     func accounts(in g: AccountGroup) -> [Account] {
         accounts.filter { !$0.closed && $0.group == g.rawValue }.sorted { abs($0.cents ?? 0) > abs($1.cents ?? 0) }
     }
+    /// Nil when the server is too old to have the check-in.
+    var dueCount: Int? { accounts.contains { $0.due != nil } ? accounts.filter { $0.due == true }.count : nil }
     func total(_ g: AccountGroup) -> Int { (byGroup[g.rawValue] ?? 0) * (g == .debt ? -1 : 1) }
 }
 
@@ -125,4 +130,61 @@ struct Holdings: Decodable {
 }
 
 struct NewBalance: Encodable { let cents: Int; let date: String }
+/// Every open account, for typing a month's balances in one go.
+struct Checkin: Decodable {
+    struct Item: Decodable, Identifiable, Equatable {
+        let account: Account
+        let due: Bool
+        /// Valued from its holdings, so it takes no balance of its own.
+        let hasPositions: Bool
+        /// The oldest price its value rests on, when that's a month old or more.
+        let oldPrice: String?
+        var id: Int { account.id }
+
+        private enum Keys: String, CodingKey { case due, hasPositions, oldPrice }
+        init(from decoder: Decoder) throws {
+            account = try Account(from: decoder)
+            let c = try decoder.container(keyedBy: Keys.self)
+            due = try c.decode(Bool.self, forKey: .due)
+            hasPositions = try c.decode(Bool.self, forKey: .hasPositions)
+            oldPrice = try c.decodeIfPresent(String.self, forKey: .oldPrice)
+        }
+    }
+    let accounts: [Item]
+
+    func items(due: Bool) -> [Item] {
+        AccountGroup.allCases.flatMap { g in
+            accounts.filter { $0.due == due && $0.account.group == g.rawValue }.sorted { abs($0.account.cents ?? 0) > abs($1.account.cents ?? 0) }
+        }
+    }
+}
+
+/// What was typed on the check-in, by account.
+struct CheckinDraft: Equatable {
+    var typed: [Int: String] = [:]
+    var same: Set<Int> = []
+
+    func text(_ i: Checkin.Item) -> String { (typed[i.id] ?? "").trimmingCharacters(in: .whitespaces) }
+    func isFilled(_ i: Checkin.Item) -> Bool { i.hasPositions ? same.contains(i.id) : !text(i).isEmpty }
+    /// How far the typed amount is from the last one, as people say it: more debt is a plus. Nil until there is something to compare.
+    func change(_ i: Checkin.Item) -> Int? {
+        guard !i.hasPositions, let c = Money.cents(text(i)), let was = i.account.shown else { return nil }
+        return c - was
+    }
+    func request(_ items: [Checkin.Item]) throws -> CheckinRequest {
+        var r = CheckinRequest(balances: [], same: [])
+        for i in items where isFilled(i) {
+            if i.hasPositions { r.same.append(i.id); continue }
+            guard let c = Money.cents(text(i)) else { throw Problem(message: "Enter the balance of \(i.account.name) as a number.") }
+            r.balances.append(.init(id: i.id, cents: i.account.isDebt ? -c : c))
+        }
+        return r
+    }
+}
+struct CheckinRequest: Encodable, Equatable {
+    struct Balance: Encodable, Equatable { let id: Int; let cents: Int }
+    var balances: [Balance]
+    var same: [Int]
+}
+struct CheckinResult: Decodable, Equatable { let saved: Int; let before: Int; let net: Int }
 struct Credentials: Encodable { let password: String }

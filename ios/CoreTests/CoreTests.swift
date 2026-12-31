@@ -2,6 +2,23 @@ import XCTest
 @testable import FinanceCore
 
 final class CoreTests: XCTestCase {
+    func testCheckin() throws {
+        func item(_ id: Int, _ kind: String, _ group: String, _ cents: String, _ held: Bool = false, _ due: Bool = true) -> String {
+            #"{"id":\#(id),"name":"A\#(id)","kind":"\#(kind)","closed":false,"group":"\#(group)","cents":\#(cents),"asOf":null,"due":\#(due),"hasPositions":\#(held),"oldPrice":null}"#
+        }
+        let list = [item(1, "checking", "cash", "1000"), item(2, "credit_card", "debt", "-5000"), item(3, "brokerage", "investments", "9", true), item(4, "savings", "cash", "null"), item(5, "loan", "debt", "-1", false, false)]
+        let c: Checkin = try Client.decode(Data("{\"net\":0,\"accounts\":[\(list.joined(separator: ","))]}".utf8))
+        XCTAssertEqual(c.items(due: true).map(\.id), [3, 1, 4, 2])
+        XCTAssertEqual(c.items(due: false).map(\.id), [5])
+        let by = Dictionary(uniqueKeysWithValues: c.accounts.map { ($0.id, $0) })
+        var d = CheckinDraft(typed: [1: " ", 2: "$70.00", 4: "12"], same: [3])
+        XCTAssertEqual(d.change(by[2]!), 2000)
+        XCTAssertNil(d.change(by[4]!))
+        XCTAssertEqual(try d.request(c.accounts), CheckinRequest(balances: [.init(id: 2, cents: -7000), .init(id: 4, cents: 1200)], same: [3]))
+        d.typed[1] = "1.2.3"
+        XCTAssertThrowsError(try d.request(c.accounts))
+    }
+
     func testMoney() {
         XCTAssertEqual(Money.whole(123_456_789), "$1,234,568")
         XCTAssertEqual(Money.whole(-50_00), "−$50")
@@ -152,6 +169,13 @@ final class CoreTests: XCTestCase {
         let _: Done = try await c.send("POST", "/cash/checks", body: NewCheck(date: cash.today, of: "fund", cents: 987_600))
         cash = try await c.send("GET", "/cash")
         XCTAssertEqual(cash.years[0].planned(on: cash.today, loan: false), 987_600)
+
+        let checkin: Checkin = try await c.send("GET", "/checkin")
+        XCTAssertEqual(checkin.accounts.filter { $0.hasPositions }.count, 2)
+        let bank = try XCTUnwrap(checkin.accounts.first { $0.account.name == "Everyday checking" }), was = try XCTUnwrap(bank.account.cents)
+        let saved: CheckinResult = try await c.send("POST", "/checkin", body: CheckinRequest(balances: [.init(id: bank.id, cents: was + 100)], same: [b.id]))
+        XCTAssertEqual(saved.saved, 2)
+        XCTAssertEqual(saved.net - saved.before, 100)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }

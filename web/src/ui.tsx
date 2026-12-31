@@ -22,10 +22,10 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return <dialog ref={ref} onClose={onClose} aria-label={title}><header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={() => ref.current?.close()}>✕</button></header>{children}</dialog>;
 }
 /** Runs an async submit once at a time and shows what went wrong. */
-export function Form({ onSubmit, submit, children, danger }: { onSubmit: () => Promise<unknown>; submit: string; children: ReactNode; danger?: ReactNode }) {
+export function Form({ onSubmit, submit, children, danger, note, disabled, className = 'row end' }: { onSubmit: () => Promise<unknown>; submit: string; children: ReactNode; danger?: ReactNode; note?: ReactNode; disabled?: boolean; className?: string }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const go = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setErr(''); try { await onSubmit(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
-  return <form onSubmit={go}>{children}{err && <Notice tone="bad">{err}</Notice>}<div className="row end">{danger}<button className="primary" disabled={busy}>{busy ? 'Working…' : submit}</button></div></form>;
+  return <form onSubmit={go}>{children}{err && <Notice tone="bad">{err}</Notice>}<div className={className}>{note && <span>{note}</span>}{danger}<button className="primary" disabled={busy || disabled}>{busy ? 'Working…' : submit}</button></div></form>;
 }
 /** Two clicks for anything that deletes data. */
 export function Confirm({ label, sure, onConfirm }: { label: string; sure: string; onConfirm: () => Promise<unknown> }) {

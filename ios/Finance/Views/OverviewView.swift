@@ -17,6 +17,16 @@ struct OverviewView: View {
             if o.accounts.isEmpty {
                 Section { Text("Nothing here yet. Import a file or add an account in the web app, and it will show up here.").foregroundStyle(.secondary) }
             } else {
+                if let due = o.dueCount {
+                    Section { NavigationLink { CheckinView() } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Monthly check-in").fontWeight(due > 0 ? .semibold : .regular)
+                                Text(due == 0 ? "Everything is up to date" : "\(due) account\(due == 1 ? " needs" : "s need") an update").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: due == 0 ? "checkmark.circle" : "square.and.pencil") }
+                    } }
+                }
                 Section { NetWorthCard(o: o, range: $range) }.listRowSeparator(.hidden)
                 if !o.goals.isEmpty {
                     Section("Goals") { ForEach(o.goals) { g in
