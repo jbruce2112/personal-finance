@@ -42,6 +42,9 @@ struct OverviewView: View {
             }
         }
         .navigationTitle("Overview")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
+        }
         .navigationDestination(for: Account.self) { AccountView(account: $0) }
     }
 }
