@@ -49,7 +49,7 @@ struct HoldingsView: View {
     private func update() {
         busy = true; error = nil
         Task {
-            do { _ = try await session.run { try await $0.data("POST", "/prices/refresh") }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription }
+            do { _ = try await session.run { try await $0.data("POST", "/prices/refresh", slow: true) }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription }
             busy = false
         }
     }
