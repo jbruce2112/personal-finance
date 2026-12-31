@@ -19,7 +19,7 @@ import { isoDate, today } from './import/values.js';
 import { planRoutes } from './plans.js';
 import { retirementRoutes } from './retirement.js';
 import { refreshPrices, quoteSymbol, yahoo, type QuoteSource, type RefreshResult, type Security } from './prices.js';
-import { Valuer } from './valuation.js';
+import { Valuer, type PositionRow } from './valuation.js';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const SESSION_DAYS = 90;
@@ -222,12 +222,13 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   app.get('/api/holdings', async () => {
     const now = today(), v = new Valuer(db), out = new Map<string, any>();
     const secs = new Map((db.prepare('SELECT * FROM securities').all() as Security[]).map((s) => [s.key, s]));
-    const accounts: { id: number; name: string; cents: number }[] = [];
+    const accounts: { id: number; name: string; kind: Kind; closed: boolean; cents: number; asOf: string | null; count: number | null }[] = [], addTo: { id: number; name: string }[] = [];
     let other = 0;
     for (const l of v.accounts) {
       if (!isInvestment(l.account.kind)) continue;
       const cur = v.positions(l, now), cents = v.value(l, now);
-      if (cents !== null) accounts.push({ id: l.account.id, name: l.account.name, cents });
+      if (cents !== null) accounts.push({ id: l.account.id, name: l.account.name, kind: l.account.kind, closed: !!l.account.closed, cents, asOf: v.asOf(l), count: cur && new Set(cur.rows.map((p) => p.key)).size });
+      if (!l.account.closed && (cur || !cents)) addTo.push({ id: l.account.id, name: l.account.name });
       if (!cur) { other += cents ?? 0; continue; }
       for (const p of cur.rows) {
         const c = v.positionCents(p, now), pr = v.price(p.key, now), s = secs.get(p.key);
@@ -245,9 +246,55 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       }
     }
     return {
-      holdings: [...out.values()].sort((a, b) => b.cents - a.cents), unlistedCents: other, accounts: accounts.sort((a, b) => b.cents - a.cents),
+      holdings: [...out.values()].sort((a, b) => b.cents - a.cents), unlistedCents: other, accounts: accounts.sort((a, b) => b.cents - a.cents), addTo,
       quotes: { enabled: getSetting(db, 'quotes', false), last: getSetting<RefreshResult | null>(db, 'lastRefresh', null) },
     };
+  });
+  /** Saves a changed list as of today. The holdings nobody touched keep their cost. */
+  const saveRows = (v: Valuer, account: number, rows: PositionRow[]) => {
+    const d = today(), set = db.prepare('INSERT INTO position_sets (account_id, date) VALUES (?, ?)').run(account, d).lastInsertRowid;
+    const add = db.prepare('INSERT INTO positions (set_id, key, symbol, name, quantity, price, factor, cost_cents) VALUES (?,?,?,?,?,?,?,?)');
+    for (const p of rows) add.run(set, p.key, p.symbol, p.name, p.quantity, v.price(p.key, d)?.price ?? p.price, p.factor, p.cost_cents);
+  };
+  const held = (v: Valuer, id: number) => v.positions(v.accounts.find((x) => x.account.id === id)!, today())?.rows ?? null;
+  /** Changes how much of one holding each account has. 0 removes it there. */
+  app.put('/api/holdings', body({
+    key: { type: 'string', maxLength: 200 },
+    accounts: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', additionalProperties: false, required: ['id', 'quantity'], properties: { id: { type: 'integer' }, quantity: { type: 'number' } } } },
+  }, ['key', 'accounts']), async (req) => {
+    const b = req.body as { key: string; accounts: { id: number; quantity: number }[] };
+    db.transaction(() => {
+      const v = new Valuer(db);
+      for (const { id, quantity } of b.accounts) {
+        need(id);
+        const rows = held(v, id) ?? [], at = rows.findIndex((p) => p.key === b.key);
+        if (at < 0) throw new HttpError(409, 'That account no longer has this holding. Reload the page and try again.');
+        const same = rows.filter((p) => p.key === b.key).reduce((s, p) => s + p.quantity, 0) === quantity;
+        // A file can list one holding in several lots. The new amount stands for all of them.
+        if (!same) saveRows(v, id, rows.flatMap((p, i) => (p.key !== b.key ? [p] : i === at && quantity ? [{ ...p, quantity, cost_cents: null }] : [])));
+      }
+    })();
+    return { ok: true };
+  });
+  app.post('/api/holdings', body({
+    account: { type: 'integer' }, symbol: { type: 'string', maxLength: 60 }, name: { type: 'string', maxLength: 200 }, quantity: { type: 'number' }, price: { type: ['number', 'null'], minimum: 0 },
+  }, ['account', 'symbol', 'quantity']), async (req) => {
+    const b = req.body as { account: number; symbol: string; name?: string; quantity: number; price?: number | null }, a = need(b.account), d = today();
+    if (!isInvestment(a.kind)) throw new HttpError(400, 'Only investment accounts have holdings.');
+    const symbol = b.symbol.trim(), name = (b.name ?? '').trim(), key = securityKey(symbol, name, a.kind);
+    if (key === 'N:') throw new HttpError(400, 'Enter a ticker or a name.');
+    if (!b.quantity) throw new HttpError(400, 'Enter a quantity other than 0.');
+    const v = new Valuer(db), rows = held(v, a.id);
+    // One holding would stand in for the whole balance.
+    if (!rows && v.value(v.accounts.find((x) => x.account.id === a.id)!, d)) throw new HttpError(409, 'This account only has a total balance. Open it and list everything it holds.');
+    if (rows?.some((p) => p.key === key)) throw new HttpError(409, 'That account already has this holding. Use Edit beside it to change the amount.');
+    const sec = db.prepare('SELECT * FROM securities WHERE key = ?').get(key) as Security | undefined;
+    if (key !== 'CASH' && b.price == null && !v.price(key, d) && !(getSetting(db, 'quotes', false) && (quoteSymbol(key, sec) || sec?.proxy_symbol))) throw new HttpError(400, 'Enter a price. There is no known one for this holding.');
+    db.transaction(() => {
+      if (b.price != null && key !== 'CASH') db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(key, d, b.price);
+      saveRows(new Valuer(db), a.id, [...(rows ?? []), { key, symbol, name, quantity: b.quantity, price: b.price ?? null, factor: 1, cost_cents: null }]);
+    })();
+    return { ok: true };
   });
   app.put('/api/securities', body({
     key: { type: 'string', maxLength: 200 }, quoteSymbol: { type: ['string', 'null'], maxLength: 20, pattern: '^[A-Za-z0-9.\\-^=]*$' },

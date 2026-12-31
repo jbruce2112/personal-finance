@@ -62,7 +62,7 @@ What the importer does for you:
 
 - **Plans aren't records.** Workbook tabs named as plans, budgets or forecasts are left out unless you tick them, and rows dated in the future are never imported.
 
-A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history.
+A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history. You can also edit by hand: on the **Holdings** page, **Edit** changes how much each account holds, or removes it, and **Add a holding** adds one. Changes count from today. Open an account there to see its own breakdown.
 
 ## How values are worked out
 

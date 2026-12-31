@@ -170,3 +170,48 @@ it('fetches again when a source changes during a refresh', async () => {
   expect(asked).toEqual(['ACME', 'OTHER']);
   expect(new Valuer(db).totals(today()).net).toBe(9900);
 });
+
+describe('editing from the holdings page', () => {
+  const make = async (name: string, positions?: any[]) => {
+    const { id } = (await call('POST', '/api/accounts', { name, kind: 'brokerage' })).body;
+    if (positions) await call('PUT', `/api/accounts/${id}/positions`, { positions, date: '2026-01-05' });
+    return id as number;
+  };
+  const holdings = async () => (await call('GET', '/api/holdings')).body;
+  const rows = async (id: number) => (await call('GET', `/api/accounts/${id}`)).body.positions?.map((p: any) => [p.symbol || p.name, p.quantity, p.cost_cents]);
+
+  it('changes one holding across accounts and leaves the rest alone', async () => {
+    const a = await make('A', [{ symbol: 'ACME', quantity: 10, price: 5 }, { symbol: 'ZED', quantity: 2, price: 7 }]), b = await make('B', [{ symbol: 'ACME', quantity: 4 }]);
+    db.prepare('UPDATE positions SET cost_cents = 900').run();
+    expect((await call('PUT', '/api/holdings', { key: 'S:ACME', accounts: [{ id: a, quantity: 12.5 }, { id: b, quantity: 0 }] })).code).toBe(200);
+    expect(await rows(a)).toEqual([['ACME', 12.5, null], ['ZED', 2, 900]]);
+    expect(await rows(b)).toEqual([]);
+    const v = new Valuer(db);
+    expect([v.value(v.accounts[0], '2026-01-06'), v.value(v.accounts[0], today())]).toEqual([6400, 7650]);
+  });
+  it('saves all accounts or none', async () => {
+    const a = await make('A', [{ symbol: 'ACME', quantity: 10, price: 5 }]), b = await make('B', [{ symbol: 'ZED', quantity: 1, price: 1 }]);
+    expect((await call('PUT', '/api/holdings', { key: 'S:ACME', accounts: [{ id: a, quantity: 1 }, { id: b, quantity: 1 }] })).code).toBe(409);
+    expect(await rows(a)).toEqual([['ACME', 10, null]]);
+  });
+  it('merges lots into the new amount, and keeps them when it is the same', async () => {
+    const a = await make('A', [{ symbol: 'ACME', quantity: 1, price: 5 }, { symbol: 'ZED', quantity: 1, price: 1 }, { symbol: 'ACME', quantity: 2 }]);
+    await call('PUT', '/api/holdings', { key: 'S:ACME', accounts: [{ id: a, quantity: 3 }] });
+    expect(await rows(a)).toHaveLength(3);
+    await call('PUT', '/api/holdings', { key: 'S:ACME', accounts: [{ id: a, quantity: 5 }] });
+    expect(await rows(a)).toEqual([['ACME', 5, null], ['ZED', 1, null]]);
+  });
+  it('adds a holding, but never in place of a whole balance', async () => {
+    const a = await make('A', [{ symbol: 'ACME', quantity: 10, price: 5 }]), empty = await make('Empty');
+    const { id: total } = (await call('POST', '/api/accounts', { name: 'Total only', kind: 'retirement', cents: 500000 })).body;
+    expect(await holdings()).toMatchObject({ addTo: [{ id: a }, { id: empty }], accounts: [{ id: total, count: null }, { id: a, kind: 'brokerage', count: 1 }] });
+    const add = (account: number, more: object) => call('POST', '/api/holdings', { account, symbol: '', quantity: 3, ...more });
+    expect((await add(total, { symbol: 'ACME' })).code).toBe(409);
+    expect((await add(a, { symbol: 'acme' })).code).toBe(409);
+    expect((await add(a, {})).code).toBe(400);
+    expect((await add(a, { symbol: 'NEW' })).body.error).toMatch(/Enter a price/);
+    expect((await add(a, { symbol: 'NEW', price: 20 })).code).toBe(200);
+    expect((await add(empty, { name: 'Cash' })).code).toBe(200);
+    expect((await holdings()).holdings.map((h: any) => [h.key, h.cents])).toEqual([['S:NEW', 6000], ['S:ACME', 5000], ['CASH', 300]]);
+  });
+});
