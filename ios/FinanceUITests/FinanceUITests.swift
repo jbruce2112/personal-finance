@@ -23,6 +23,24 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
         sleep(1)
         picture("2 Overview")
+        skipSavingPassword(wait: 1)
+        text("Monthly check-in").tap()
+        let savings = app.textFields["Balance of Emergency savings"]
+        XCTAssertTrue(savings.waitForExistence(timeout: 10))
+        savings.tap(); savings.typeText("24000")
+        app.buttons["Next"].tap()
+        let checking = app.textFields["Balance of Everyday checking"]
+        checking.typeText("5900.25")
+        picture("2a Check-in")
+        app.buttons["Done"].tap()
+        let save = app.buttons["Save 2 accounts"]
+        for _ in 0..<4 where !save.exists || save.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        save.tap()
+        for _ in 0..<4 where !text("Saved 2 accounts").waitForExistence(timeout: 3) { app.swipeDown() }
+        XCTAssertTrue(text("Saved 2 accounts").exists)
+        picture("2b Checked in")
+        app.navigationBars.buttons["Overview"].tap()
+        XCTAssertTrue(text("Assets").waitForExistence(timeout: 10))
         app.swipeUp()
         picture("3 Accounts")
         let card = text("Travel card")

@@ -103,7 +103,7 @@ function AddBalance({ a, sign, onClose, onDone }: any) {
     <p className="muted">{a.loan ? 'This becomes the new starting point, and the monthly payments carry on from the day you choose.' : a.follows ? 'This becomes the new starting point, and the index moves it from there.' : a.positions ? 'This account is valued from its holdings. A balance dated after them replaces that value until you update the holdings.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
 }
 
-function EditHoldings({ a, onClose, onDone }: any) {
+export function EditHoldings({ a, onClose, onDone }: any) {
   const blank = { symbol: '', name: '', quantity: '', price: '' };
   const old = a.positions ? null : a.lastPositions;
   const [rows, setRows] = useState<any[]>(() => [...(a.positions ?? old?.rows ?? []).map((p: any) => ({ symbol: p.symbol, name: p.name, quantity: String(p.quantity), price: '', now: p.current })), blank]);
