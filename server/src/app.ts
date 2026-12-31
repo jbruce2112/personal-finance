@@ -10,6 +10,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
+import { checkinRoutes, isDue } from './checkin.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
@@ -106,7 +107,10 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const entered = v.asOf(l), checked = l.index && entered ? houseStatus(db).checked : null;
     return checked && checked > entered! ? checked : entered;
   };
-  const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => ({ ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: asOf(v, l), hasPositions: !!v.positions(l, d) });
+  const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => {
+    const a = { ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: asOf(v, l), hasPositions: !!v.positions(l, d) };
+    return { ...a, due: isDue(a) };
+  };
   const back = (d: string, months: number) => {
     const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 - months, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(last, +d.slice(8)))!;
@@ -257,6 +261,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const add = db.prepare('INSERT INTO positions (set_id, key, symbol, name, quantity, price, factor, cost_cents) VALUES (?,?,?,?,?,?,?,?)');
     for (const p of rows) add.run(set, p.key, p.symbol, p.name, p.quantity, v.price(p.key, d)?.price ?? p.price, p.factor, p.cost_cents);
   };
+  checkinRoutes(app, db, summarize, saveRows);
   const held = (v: Valuer, id: number) => v.positions(v.accounts.find((x) => x.account.id === id)!, today())?.rows ?? null;
   /** Changes how much of one holding each account has. 0 removes it there. */
   app.put('/api/holdings', body({

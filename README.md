@@ -64,6 +64,14 @@ What the importer does for you:
 
 A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history. You can also edit by hand: on the **Holdings** page, **Edit** changes how much each account holds, or removes it, and **Add a holding** adds one. Changes count from today. Open an account there to see its own breakdown.
 
+## Monthly check-in
+
+The **Overview** says when accounts need an update. **Check in**, or **Update balances** any time, lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.
+
+- **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that keeps itself up to date isn't asked for.
+- **No change** fills in the last balance.
+- **Investments listed by holding** follow their prices, so they need no balance. Tick **Same holdings** if you haven't bought or sold anything, or edit the list.
+
 ## How values are worked out
 
 - Bank, card and loan accounts start from the latest known balance and add later transactions. Without any balance, an account isn't counted until you add one.
@@ -114,7 +122,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## iPhone app
 
-`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, the cash plan and retirement, and can add balances and update prices. Imports, retirement figures and account details stay in the web app.
+`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, the cash plan and retirement, and can do the monthly check-in, add balances and update prices. Imports, retirement figures and account details stay in the web app.
 
 To install it you need a Mac with Xcode 26 or later:
 
