@@ -51,6 +51,16 @@ describe('the cash plan', () => {
     expect(r.checks[0]).toMatchObject({ planned: 1000000, cents: 100000 });
     expect(r.payoff).toBe('2030-02-01');
   });
+  it('gives a real loan balance a row of its own', () => {
+    const own = { loan, start: { date: '2030-01-01', cents: 5000000 } }, events = [ev('2030-02-10', 'amount', -4900000), ev('2030-02-20', 'amount', 4000000)], now = '2030-02-15';
+    const plain = run({ now, events }, own), r = run({ now, events, checks: [{ id: 1, date: '2030-02-12', of: 'loan', cents: 700000 }] }, own);
+    const rows = r.years[0].rows, i = rows.findIndex((x) => x.kind === 'loan'), was = plain.years[0].rows[i - 1];
+    expect(rows.slice(0, i)).toEqual(plain.years[0].rows.slice(0, i));
+    expect(rows[i]).toMatchObject({ id: 1, date: '2030-02-12', cents: 0, planned: was.loan, loan: 700000, balance: was.balance });
+    expect(rows[i + 1].loan).toBe(700000);
+    // The fund is untouched: the same lowest point and the same number of events below the cushion.
+    expect(r.years[0]).toMatchObject({ low: plain.years[0].low, ahead: plain.years[0].ahead, under: plain.years[0].under });
+  });
   it('prices vests, uses project costs and moves money to a second fund', () => {
     const r = run({ projects: [{ id: 9, name: 'Fence', cents: 300000, done: 0 }], events: [ev('2030-02-01', 'vest', null, { key: 'S:ACME', shares: 10, keep: 0.6 }), ev('2030-03-01', 'project', null, { project_id: 9 }), ev('2030-04-01', 'move', 20000)] });
     expect(r.years[0]).toMatchObject({ end: 740000, sideEnd: 20000, saved: 60000 });

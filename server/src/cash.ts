@@ -23,7 +23,7 @@ export interface CashSettings { start: { date: string; cents: number } | null; c
 export interface CashInput { settings: CashSettings; events: CashEvent[]; checks: CashCheck[]; projects: CashProject[]; now: string; price: (key: string, date: string) => number | null }
 
 export interface CashRow {
-  id: number | null; kind: CashKind | 'initial' | 'scheduled' | 'check'; date: string; name: string; cents: number;
+  id: number | null; /** check: a real balance of the fund. loan: one of the loan, which leaves the fund alone. */ kind: CashKind | 'initial' | 'scheduled' | 'check' | 'loan'; date: string; name: string; cents: number;
   balance: number; saved: number; loan: number | null; side: number;
   interest?: number; paysOff?: boolean; notNeeded?: boolean; shares?: number; keep?: number; price?: number | null; planned?: number;
 }
@@ -88,7 +88,13 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
       if (check) {
         const planned = check.of === 'fund' ? bal : owed;
         results.push({ id: check.id, date, of: check.of, planned, cents: check.cents });
-        if (check.of === 'loan') { if (owed !== null) { owed = check.cents; const r = rows.at(-1)!; r.loan = owed; } continue; }
+        if (check.of === 'loan') {
+          // Without a loan to follow yet, there is nothing to correct.
+          if (owed === null) continue;
+          rows.push({ id: check.id, kind: 'loan', date, name: `Real balance, ${loan!.name}`, cents: 0, planned: owed, balance: bal, saved, loan: check.cents, side });
+          owed = check.cents;
+          continue;
+        }
         const diff = check.cents - bal;
         bal = check.cents;
         rows.push({ id: check.id, kind: 'check', date, name: 'Real balance', cents: diff, planned: planned!, balance: bal, saved, loan: owed, side });
@@ -116,7 +122,7 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
     }
     const lowest = (l: CashRow[]): Point => { const r = l.reduce((m, x) => (x.balance < m.balance ? x : m)); return { date: r.date, cents: r.balance, name: r.name }; };
     // A real balance is what that day ended on, so the plan's own figures for the day no longer count.
-    const real = new Set(rows.filter((r) => r.kind === 'check').map((r) => r.date)), seen = rows.filter((r) => r.kind === 'check' || !real.has(r.date));
+    const real = new Set(rows.filter((r) => r.kind === 'check').map((r) => r.date)), seen = rows.filter((r) => r.kind !== 'loan' && (r.kind === 'check' || !real.has(r.date)));
     const left = seen.filter((r) => r.date >= now), here = +now.slice(0, 4) === year, past = seen.filter((r) => r.date < now);
     // Today's balance is part of what's ahead, even if nothing happens today.
     const carried = here && past.length && !real.has(now) ? [{ ...past.at(-1)!, date: now, name: '' }] : [], open = [...carried, ...left], under = open.filter((r) => r.balance < s.cushion);
@@ -227,7 +233,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     const change: Partial<CashInput> = {};
     if (b.event) change.events = [...events().filter((e) => e.id !== b.id), { ...row(b.event, from), id }];
     if (b.loan) change.settings = { ...settings(), loan: checkLoan(b.loan) };
-    const after = run(0, change), mine = after.years.flatMap((y) => y.rows).find((r) => r.id === id && r.kind !== 'check');
+    const after = run(0, change), mine = after.years.flatMap((y) => y.rows).find((r) => r.id === id && r.kind !== 'check' && r.kind !== 'loan');
     return { payoff: after.payoff, event: mine ?? null, years: after.years.map((y) => ({ year: y.year, before: before.years.find((x) => x.year === y.year)?.low ?? null, after: y.low })) };
   });
 
