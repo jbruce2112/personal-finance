@@ -1,13 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { getSetting, setSetting, type Db } from './db.js';
+import { getRates, linkedPlan, retirementSpending, savedPlans, setRates } from './figures.js';
 import { body, HttpError } from './http.js';
 import { today } from './import/values.js';
 import { DEFAULT_GROWTH, defaultPlan, runPlan, type Goal, type Plan, type Start } from './projection.js';
-import { allProjects, withProjects } from './projects.js';
+import { allProjects } from './projects.js';
 import { Valuer } from './valuation.js';
 
 interface Tracked { scenarioId: number; name: string; date: string; accounts: number; points: { date: string; net: number; investments: number }[] }
-interface Scenario { id: number; name: string; plan: Plan }
 
 // ---- What a plan may contain ----
 export const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
@@ -17,13 +17,13 @@ const year = { type: 'integer', minimum: 1900, maximum: 2200 }, rate = num(-0.95
 const accountRule = { growth: rate, yearly: num(-1e13, 1e13) };
 /** In the app a cost points at a project by id, and in a file by name. */
 const planFields = (accounts: Record<string, unknown>, project: Record<string, unknown>) => obj({
-  endYear: year, inflation: num(-0.05, 0.5), withdrawal: num(0, 0.5), accounts, raise: num(-0.5, 0.5), saveUntil: orNull(year), transferGrowth: rate,
+  endYear: year, inflation: num(-0.05, 0.5), withdrawal: num(0.001, 0.5), accounts, raise: num(-0.5, 0.5), saveUntil: orNull(year), transferGrowth: rate,
   holdings: { type: 'array', maxItems: 50, items: obj({
     key: { type: 'string', maxLength: 200 }, growth: rate, tax: share,
     changes: { type: 'array', maxItems: 50, items: obj({ year, growth: rate, price: orNull(num(0, 1e9)) }) },
     sales: { type: 'array', maxItems: 50, items: obj({ from: year, to: orNull(year), unit: { type: 'string', enum: ['shares', 'dollars'] }, amount: num(0, 1e13), increase: num(-1e13, 1e13) }) },
   }) },
-  spending: orNull(obj({ from: year, yearly: cents, tax: share })),
+  spending: orNull(obj({ from: year, yearly: cents, tax: share, linked: { type: 'boolean' } }, ['from', 'yearly', 'tax'])),
   events: { type: 'array', maxItems: 200, items: obj({ year, label: { type: 'string', maxLength: 200 }, cents: num(-1e13, 1e13), ...project }, ['year', 'label', 'cents']) },
   drop: orNull(obj({ year, pct: share })),
 });
@@ -41,12 +41,12 @@ export const startOf = (v: Valuer, d: string): Start => ({
 
 export function planRoutes(app: FastifyInstance, db: Db) {
   const goals = () => db.prepare('SELECT id, name, cents, basis, year, inflate, calc FROM goals ORDER BY id').all().map((g: any) => ({ ...g, calc: g.calc && JSON.parse(g.calc) })) as Goal[];
-  const scenarios = () => { const ps = allProjects(db); return (db.prepare('SELECT id, name, plan FROM scenarios ORDER BY id').all() as any[]).map((s) => ({ ...s, plan: withProjects(JSON.parse(s.plan), ps) })) as Scenario[]; };
+  const scenarios = () => savedPlans(db);
   const checkYears = (p: Plan) => {
     const y = +today().slice(0, 4);
     if (p.endYear < y || p.endYear > y + 80) throw new HttpError(400, `Choose a last year between ${y} and ${y + 80}.`);
     if (new Set(p.holdings.map((h) => h.key)).size < p.holdings.length) throw new HttpError(400, 'A holding is listed twice in this plan.');
-    return withProjects(p, allProjects(db));
+    return linkedPlan(db)(p);
   };
   const need = (table: 'scenarios' | 'goals', id: unknown) => {
     const r = db.prepare(`SELECT id, name FROM ${table} WHERE id = ?`).get(Number(id)) as { id: number; name: string } | undefined;
@@ -69,7 +69,7 @@ export function planRoutes(app: FastifyInstance, db: Db) {
       history: v.changeDates('1900-01-01', now).map((d) => v.totals(d)).filter((t) => t.known).map((t) => ({ date: t.date, net: t.net, investments: t.investments })),
       accounts: v.accounts.filter((l) => !l.account.closed).map((l) => ({ id: l.account.id, name: l.account.name, kind: l.account.kind, cents: v.value(l, now), growth: DEFAULT_GROWTH[l.account.kind] })),
       holdings: [...holdings.values()].filter((h) => h.quantity > 0 && h.cents > 0).sort((a, b) => b.cents - a.cents),
-      birthYear: getSetting<number | null>(db, 'birthYear', null), goals: gs, blank: defaultPlan(+now.slice(0, 4)), projects: allProjects(db).map((p) => ({ ...p, done: !!p.done })),
+      birthYear: getSetting<number | null>(db, 'birthYear', null), goals: gs, blank: { ...defaultPlan(+now.slice(0, 4)), ...getRates(db) }, retirement: retirementSpending(db), projects: allProjects(db).map((p) => ({ ...p, done: !!p.done })),
       scenarios: scenarios().map((s) => ({ ...s, result: runPlan(start, s.plan, gs) })),
       track: track && { scenarioId: track.scenarioId, name: track.name, date: track.date, points: track.points, planned: plannedOn(track.points, now), newAccounts: Math.max(0, totals.known - track.accounts) },
     };
@@ -80,13 +80,14 @@ export function planRoutes(app: FastifyInstance, db: Db) {
   // ---- Saved plans ----
   const insert = db.prepare('INSERT INTO scenarios (name, plan) VALUES (?, ?)');
   app.post('/api/plans', body({ name, plan: planSchema }, ['name', 'plan']), async (req) => {
-    const b = req.body as any;
-    return { id: Number(insert.run(b.name.trim(), JSON.stringify(checkYears(b.plan))).lastInsertRowid) };
+    const b = req.body as any, plan = checkYears(b.plan);
+    setRates(db, plan);
+    return { id: Number(insert.run(b.name.trim(), JSON.stringify(plan)).lastInsertRowid) };
   });
   app.patch('/api/plans/:id', body({ name, plan: planSchema }), async (req) => {
     const s = need('scenarios', (req.params as any).id), b = req.body as any;
     if (b.name) db.prepare('UPDATE scenarios SET name = ? WHERE id = ?').run(b.name.trim(), s.id);
-    if (b.plan) db.prepare('UPDATE scenarios SET plan = ? WHERE id = ?').run(JSON.stringify(checkYears(b.plan)), s.id);
+    if (b.plan) { const plan = checkYears(b.plan); db.prepare('UPDATE scenarios SET plan = ? WHERE id = ?').run(JSON.stringify(plan), s.id); setRates(db, plan); }
     return { ok: true };
   });
   app.delete('/api/plans/:id', async (req) => { db.prepare('DELETE FROM scenarios WHERE id = ?').run(need('scenarios', (req.params as any).id).id); return { ok: true }; });

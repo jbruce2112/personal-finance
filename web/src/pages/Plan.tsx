@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Meter, PlanChart } from '../charts';
 import { api, day, isDebt, money, pct, price, qty, signed, toCents, useApi } from '../lib';
-import { Card, Confirm, Dialog, Field, Form, LoadError, Notice } from '../ui';
+import { Card, Confirm, Dialog, Field, Fold, Form, LoadError, Notice } from '../ui';
 
 type Basis = 'net' | 'investments';
 const BASIS: Record<Basis, string> = { investments: 'Investments', net: 'Net worth' };
@@ -20,7 +20,7 @@ export function PlanPage() {
       if (!Array.isArray(body?.plans)) throw new Error('That isn’t a plan file. To import balances or transactions, use the Import page.');
       const r = await api('/plans/import', 'POST', { plans: body.plans });
       setId(r.ids[0]); reload();
-      setMsg(r.missing.length ? { tone: 'warn', text: `Plans loaded. You have no account called ${r.missing.join(' or ')}, so check the growth and yearly amounts under “Accounts”.` } : { tone: 'good', text: `${r.ids.length === 1 ? 'Plan' : `${r.ids.length} plans`} loaded.` });
+      setMsg(r.missing.length ? { tone: 'warn', text: `Plans loaded. You have no account called ${r.missing.join(' or ')}, so check the growth and yearly amounts under “What this plan assumes”.` } : { tone: 'good', text: `${r.ids.length === 1 ? 'Plan' : `${r.ids.length} plans`} loaded.` });
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
   };
   const note = msg && <Notice tone={msg.tone}>{msg.text}</Notice>;
@@ -153,68 +153,120 @@ function Track({ data, cur, reload, dirty }: any) {
 // ---- Assumptions ----
 const show = (x: number) => String(+(x * 100).toFixed(4));
 /** Keeps what was typed while it isn't a number yet, and only passes on numbers in range. */
-export function Num({ value, onChange, scale = 1, min = -Infinity, max = Infinity, blank, label, placeholder, whole }: { value: number | null | undefined; onChange: (n: number | null) => void; scale?: number; min?: number; max?: number; blank?: boolean; label: string; placeholder?: string; whole?: boolean }) {
-  const text = value == null ? '' : String(+(value / scale).toFixed(6)), [s, setS] = useState(text), typed = useRef(text);
+export function Num({ value, onChange, scale = 1, min = -Infinity, max = Infinity, blank, label, placeholder, whole, className, format }: { value: number | null | undefined; onChange: (n: number | null) => void; scale?: number; min?: number; max?: number; blank?: boolean; label: string; placeholder?: string; whole?: boolean; className?: string; format?: (text: string) => string }) {
+  const text = value == null ? '' : String(+(value / scale).toFixed(6)), [s, setS] = useState(text), typed = useRef(text), [on, setOn] = useState(false);
   useEffect(() => { if (text !== typed.current) { typed.current = text; setS(text); } }, [text]);
   const read = (t: string) => { const c = t.replace(/[$,%\s]/g, ''); if (!c) return blank ? null : undefined; const n = Number(c); return !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n)) ? undefined : n; };
-  const bad = read(s) === undefined;
-  return <input aria-label={label} aria-invalid={bad || undefined} title={bad ? 'Not used until it’s a valid number' : undefined} inputMode="decimal" placeholder={placeholder} value={s}
+  const bad = read(s) === undefined && !(on && !s);
+  return <input className={className} aria-label={label} aria-invalid={bad || undefined} title={bad ? 'Not used until it’s a valid number' : undefined} inputMode="decimal" placeholder={placeholder} value={!on && !bad && s && format ? format(text) : s} onFocus={() => { setOn(true); if (s === '0') setS(''); }}
     onChange={(e) => { setS(e.target.value); const n = read(e.target.value); if (n === undefined) return; const v = n === null ? null : +(n * scale).toFixed(8); typed.current = v === null ? '' : String(+(v / scale).toFixed(6)); onChange(v); }}
-    onBlur={() => { if (bad) { setS(text); typed.current = text; } }} />;
+    onBlur={() => { setOn(false); if (read(s) === undefined) { setS(text); typed.current = text; } }} />;
 }
 export const Percent = (p: any) => <Num {...p} scale={0.01} min={p.min ?? -95} max={p.max ?? 500} />;
-export const Dollars = (p: any) => <Num {...p} scale={100} max={1e11} />;
+export const Dollars = (p: any) => <Num {...p} scale={100} max={1e11} format={(t) => money(Number(t) * 100, !Number.isInteger(Number(t)))} />;
 export const Year = (p: any) => <Num {...p} whole min={1900} max={2200} />;
 
-/** Letting go of a project keeps its last name and cost, to change by hand. */
-const fromProject = (p: any) => (p ? { projectId: p.id, label: p.name, cents: 0 - p.cents } : { projectId: undefined });
+const X = ({ what, go }: { what: string; go: () => void }) => <button type="button" className="icon" aria-label={`Remove ${what}`} onClick={go}>✕</button>;
+const replace = (l: any[], i: number, p: object | null) => (p ? l.map((x, k) => (k === i ? { ...x, ...p } : x)) : l.filter((_, k) => k !== i));
+const names = (l: string[]) => l.map((x) => x || 'Unnamed').join(', ');
 
 function Editor({ data, plan, set }: any) {
-  const y = +data.now.date.slice(0, 4), up = (p: object) => set({ ...plan, ...p });
-  const acct = (id: number, p: any) => { const accounts = clone(plan.accounts), n = { ...accounts[id], ...p }; for (const k of Object.keys(n)) if (n[k] === null) delete n[k]; if (Object.keys(n).length) accounts[id] = n; else delete accounts[id]; up({ accounts }); };
-  const rule = (i: number, p: object) => up({ holdings: plan.holdings.map((h: any, k: number) => (k === i ? { ...h, ...p } : h)) });
-  const list = (l: any[], i: number, p: object | null) => (p ? l.map((x, k) => (k === i ? { ...x, ...p } : x)) : l.filter((_, k) => k !== i));
+  const y = +data.now.date.slice(0, 4), up = (p: object) => set({ ...plan, ...p }), [open, setOpen] = useState('');
+  const fold = (id: string) => ({ open: open === id, onToggle: () => setOpen(open === id ? '' : id) });
+  const own = (a: any) => plan.accounts[a.id] ?? {}, rate = (a: any) => own(a).growth ?? a.growth;
+  const setAccounts = (list: any[], p: any) => { const accounts = clone(plan.accounts); for (const a of list) { const n = { ...accounts[a.id], ...p }; for (const k of Object.keys(n)) if (n[k] === null) delete n[k]; if (Object.keys(n).length) accounts[a.id] = n; else delete accounts[a.id]; } return accounts; };
+  const acct = (a: any, p: any) => up({ accounts: setAccounts([a], p) });
+  const debts = data.accounts.filter((a: any) => isDebt(a.kind)), assets = data.accounts.filter((a: any) => !isDebt(a.kind));
+
+  // One growth rate for ordinary investments. Accounts can still differ, and then it says so.
+  const main = assets.filter((a: any) => ['brokerage', 'retirement', 'hsa'].includes(a.kind)), rates = [...new Set<number>(main.map(rate))], growth = rates.length === 1 ? rates[0] : null;
+  const setGrowth = (g: number) => up({ accounts: setAccounts(main, { growth: g }), ...(plan.transferGrowth === growth && { transferGrowth: g }) });
+  const added = assets.filter((a: any) => own(a).yearly !== undefined), paid = debts.filter((a: any) => own(a).yearly);
+  const sum = (l: any[]) => l.reduce((s, a) => s + own(a).yearly, 0), adding = added.filter((a: any) => own(a).yearly);
+  const usesTransfer = plan.holdings.some((h: any) => h.sales.length) || plan.events.some((e: any) => e.cents > 0);
   const free = data.holdings.filter((h: any) => !plan.holdings.some((r: any) => r.key === h.key));
-  const X = ({ what, go }: { what: string; go: () => void }) => <button type="button" className="icon" aria-label={`Remove ${what}`} onClick={go}>✕</button>;
-  return <Card title="What this plan assumes" className="edit-plan">
-    <p className="muted">Change anything to try a what-if. The chart updates as you type, and nothing is kept until you save.</p>
-    <div className="map"><label><span>Last year</span><Year label="Last year" value={plan.endYear} onChange={(endYear: number) => up({ endYear })} /></label>
-      <label><span>Inflation (%)</span><Percent label="Inflation" min={-5} max={50} value={plan.inflation} onChange={(inflation: number) => up({ inflation })} /></label>
-      <label><span>Safe withdrawal rate (%)</span><Percent label="Safe withdrawal rate" min={0} max={50} value={plan.withdrawal} onChange={(withdrawal: number) => up({ withdrawal })} /></label>
-      <label><span>Raise contributions each year (%)</span><Percent label="Raise contributions each year" min={-50} max={50} value={plan.raise} onChange={(raise: number) => up({ raise })} /></label>
-      <label><span>Last year you contribute</span><Year blank label="Last year you contribute" placeholder="No end" value={plan.saveUntil} onChange={(saveUntil: number | null) => up({ saveUntil })} /></label>
-      <label><span>Transfer account growth (%)</span><Percent label="Transfer account growth" value={plan.transferGrowth} onChange={(transferGrowth: number) => up({ transferGrowth })} /></label></div>
+  const total = plan.events.reduce((s: number, e: any) => s + e.cents, 0), spend = plan.spending, setSpend = (p: object) => up({ spending: { ...spend, ...p } });
 
-    <h3>Accounts</h3>
-    <div className="scroll"><table className="edit"><thead><tr><th>Account</th><th className="n">Today</th><th>Growth a year (%)</th><th>Added a year ($)</th></tr></thead><tbody>
-      {data.accounts.map((a: any) => { const debt = isDebt(a.kind), v = plan.accounts[a.id] ?? {}; return <tr key={a.id}><td><b>{a.name}</b>{debt && <small className="muted block">{v.yearly ? 'Payments cover interest first' : 'Stays the same until you enter payments'}</small>}{a.cents === null && <small className="muted block">No balance yet, so it isn’t counted</small>}</td><td className="n">{money(a.cents === null ? null : debt ? -a.cents : a.cents)}</td>
-        <td><Percent blank label={`${debt ? 'Interest rate on' : 'Growth of'} ${a.name}`} placeholder={debt ? 'Interest rate' : show(a.growth)} value={v.growth} onChange={(growth: number | null) => acct(a.id, { growth })} /></td><td><Dollars blank label={`${debt ? 'Paid each year on' : 'Added each year to'} ${a.name}`} placeholder={debt ? 'Paid a year' : '0'} min={debt ? 0 : -1e11} value={v.yearly} onChange={(yearly: number | null) => acct(a.id, { yearly })} /></td></tr>; })}</tbody></table></div>
-    <p className="muted small">Grey numbers are the usual guess for that kind of account.{plan.holdings.length > 0 && ' An account’s growth doesn’t apply to the holdings listed below.'}</p>
+  return <Card title="What this plan assumes">
+    <Fold label="Investments grow" {...fold('growth')} value={growth === null ? (main.length ? 'Varies' : null) : `${show(growth)}%`}
+      note={[`A year${plan.holdings.length ? ', except the ones listed below' : ''}`, usesTransfer && plan.transferGrowth !== growth && `money from sales ${show(plan.transferGrowth)}%`].filter(Boolean).join('; ')}>
+      <div className="fields">{main.length > 0 && <label><span>Growth a year (%)</span><Percent label="Growth of investments" blank placeholder="Varies" value={growth} onChange={(g: number | null) => g !== null && setGrowth(g)} /></label>}
+        {usesTransfer && <label><span>Money from sales grows (%)</span><Percent label="Growth of money from sales" value={plan.transferGrowth} onChange={(transferGrowth: number) => up({ transferGrowth })} /></label>}</div>
+      <details><summary>Set it by account</summary><div className="scroll"><table className="edit"><thead><tr><th>Account</th><th className="n">Today</th><th>Growth a year (%)</th></tr></thead><tbody>
+        {assets.map((a: any) => <tr key={a.id}><td>{a.name}{a.cents === null && <small className="muted block">No balance yet, so it isn’t counted</small>}</td><td className="n">{money(a.cents)}</td><td><Percent blank label={`Growth of ${a.name}`} placeholder={show(a.growth)} value={own(a).growth} onChange={(g: number | null) => acct(a, { growth: g })} /></td></tr>)}</tbody></table></div>
+        <p className="muted small">Grey numbers are the usual guess for that kind of account.</p></details>
+    </Fold>
 
-    <h3>Holdings with their own path</h3>
-    <p className="muted">For a stock or coin that should grow at its own rate, or that you plan to sell bit by bit. Sale money, after tax, goes to a separate transfer account.</p>
-    {plan.holdings.map((h: any, i: number) => { const d = data.holdings.find((x: any) => x.key === h.key), name = d?.label ?? h.key.slice(2); return <div key={h.key} className="section">
-      <div className="row"><b>{name}</b><span className="muted">{d ? `${qty(d.quantity)} worth ${money(d.cents)}, ${price(d.cents / d.quantity / 100)} each` : 'You don’t hold this now, so it has no effect'}</span><X what={name} go={() => up({ holdings: list(plan.holdings, i, null) })} /></div>
-      <div className="map"><label><span>Growth a year (%)</span><Percent label={`Growth of ${name}`} value={h.growth} onChange={(growth: number) => rule(i, { growth })} /></label><label><span>Tax on sales (% of the sale)</span><Percent label={`Tax on sales of ${name}`} min={0} max={95} value={h.tax} onChange={(tax: number) => rule(i, { tax })} /></label></div>
-      {h.sales.length > 0 && <div className="scroll"><table className="edit"><thead><tr><th>Sell each year</th><th>In</th><th>From</th><th>To</th><th>More each year</th><th></th></tr></thead><tbody>{h.sales.map((s: any, k: number) => { const A = s.unit === 'shares' ? Num : Dollars, ch = (p: object | null) => rule(i, { sales: list(h.sales, k, p) }); return <tr key={k}>
-        <td><A label="Amount to sell each year" min={0} value={s.amount} onChange={(amount: any) => ch({ amount })} /></td><td><select aria-label="Sell in" value={s.unit} onChange={(e) => { const p = d ? d.cents / d.quantity : 100, toShares = e.target.value === 'shares', c = (n: number) => Math.round(toShares ? n / p : n * p); ch({ unit: e.target.value, amount: c(s.amount), increase: c(s.increase) }); }}><option value="shares">Shares</option><option value="dollars">Dollars</option></select></td>
-        <td><Year label="First year of sales" value={s.from} onChange={(from: number) => ch({ from })} /></td><td><Year blank label="Last year of sales" placeholder="No end" value={s.to} onChange={(to: number | null) => ch({ to })} /></td><td><A label="Sell this much more each year" value={s.increase} onChange={(increase: any) => ch({ increase })} /></td><td><X what="these sales" go={() => ch(null)} /></td></tr>; })}</tbody></table></div>}
-      {h.changes.length > 0 && <div className="scroll"><table className="edit"><thead><tr><th>From year</th><th>Growth becomes (%)</th><th>Price that year ($, optional)</th><th></th></tr></thead><tbody>{h.changes.map((c: any, k: number) => { const ch = (p: object | null) => rule(i, { changes: list(h.changes, k, p) }); return <tr key={k}><td><Year label="Change from year" value={c.year} onChange={(year: number) => ch({ year })} /></td><td><Percent label="New growth" value={c.growth} onChange={(growth: number) => ch({ growth })} /></td><td><Num blank label="Price at the end of that year" min={0} max={1e9} value={c.price} onChange={(p) => ch({ price: p })} /></td><td><X what="this change" go={() => ch(null)} /></td></tr>; })}</tbody></table></div>}
-      <div className="row"><button type="button" onClick={() => rule(i, { sales: [...h.sales, { from: y + 1, to: null, unit: 'shares', amount: d ? Math.max(1, Math.round(d.quantity / 20)) : 1, increase: 0 }] })}>Add sales</button><button type="button" onClick={() => rule(i, { changes: [...h.changes, { year: y + 5, growth: h.growth, price: null }] })}>Add a price change</button></div></div>; })}
-    {free.length > 0 && <p><select aria-label="Add a holding" value="" onChange={(e) => up({ holdings: [...plan.holdings, { key: e.target.value, growth: 0.07, changes: [], sales: [], tax: 0.15 }] })}><option value="">Add a holding…</option>{free.map((h: any) => <option key={h.key} value={h.key}>{h.label} ({money(h.cents)})</option>)}</select></p>}
+    {plan.holdings.map((h: any, i: number) => { const d = data.holdings.find((x: any) => x.key === h.key); return <Holding key={h.key} h={h} d={d} y={y} fold={fold(h.key)} set={(p: object) => up({ holdings: replace(plan.holdings, i, p) })} remove={() => up({ holdings: replace(plan.holdings, i, null) })} />; })}
 
-    <h3>One-time amounts</h3>
-    {plan.events.length > 0 && <div className="scroll"><table className="edit"><thead><tr><th>Year</th><th>What for</th><th>Amount ($, minus for a cost)</th><th></th></tr></thead><tbody>{plan.events.map((e: any, i: number) => { const ch = (p: object | null) => up({ events: list(plan.events, i, p) }); return <tr key={i}><td><Year label="Year" value={e.year} onChange={(year: number) => ch({ year })} /></td><td>{data.projects.length > 0 && <select aria-label="Project" value={e.projectId ?? ''} onChange={(x) => ch(fromProject(data.projects.find((p: any) => p.id === +x.target.value)))}><option value="">Not a project</option>{data.projects.filter((p: any) => !p.done || p.id === e.projectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}{!e.projectId && <input aria-label="What for" maxLength={200} value={e.label} onChange={(x) => ch({ label: x.target.value })} />}</td><td>{e.projectId ? <>{money(e.cents)}<small className="muted block">From <a href="#/projects">Projects</a></small></> : <Dollars label="Amount" min={-1e11} value={e.cents} onChange={(cents: number) => ch({ cents })} />}</td><td><X what={e.label || 'this amount'} go={() => ch(null)} /></td></tr>; })}</tbody></table></div>}
-    <button type="button" onClick={() => up({ events: [...plan.events, { year: y + 1, label: '', cents: 0 }] })}>Add a cost or windfall</button>
+    <Fold label="Added each year" {...fold('adds')} value={money(sum(added))} note={adding.length ? `${names(adding.map((a: any) => a.name))}${plan.saveUntil ? `, until ${plan.saveUntil}` : ''}` : 'Nothing yet'}>
+      <ul className="items">{added.map((a: any) => <li key={a.id}><span className="name">{a.name}</span><Dollars label={`Added each year to ${a.name}`} min={-1e11} value={own(a).yearly} onChange={(yearly: number) => acct(a, { yearly })} /><X what={`what you add to ${a.name}`} go={() => acct(a, { yearly: null })} /></li>)}</ul>
+      {added.length < assets.length && <p><select aria-label="Add an account" value="" onChange={(e) => acct(assets.find((a: any) => a.id === +e.target.value), { yearly: 0 })}><option value="">Add an account…</option>{assets.filter((a: any) => !added.includes(a)).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></p>}
+      <div className="fields"><label><span>Last year you add</span><Year blank label="Last year you add" placeholder="No end" value={plan.saveUntil} onChange={(saveUntil: number | null) => up({ saveUntil })} /></label><label><span>Goes up each year (%)</span><Percent label="How much more you add each year" min={-50} max={50} value={plan.raise} onChange={(raise: number) => up({ raise })} /></label></div>
+    </Fold>
 
-    <h3>Living off it</h3>
-    <label className="check"><input type="checkbox" checked={!!plan.spending} onChange={(e) => up({ spending: e.target.checked ? { from: Math.max(y + 1, plan.saveUntil ? plan.saveUntil + 1 : y + 10), yearly: 6000000, tax: 0.15 } : null })} /> Start spending from savings</label>
-    {plan.spending && <><div className="map"><label><span>From year</span><Year label="Spend from year" value={plan.spending.from} onChange={(from: number) => up({ spending: { ...plan.spending, from } })} /></label><label><span>Spending a year, today’s money ($)</span><Dollars label="Spending a year" min={0} value={plan.spending.yearly} onChange={(yearly: number) => up({ spending: { ...plan.spending, yearly } })} /></label><label><span>Tax on withdrawals (%)</span><Percent label="Tax on withdrawals" min={0} max={95} value={plan.spending.tax} onChange={(tax: number) => up({ spending: { ...plan.spending, tax } })} /></label></div><p className="muted small">Taken evenly from cash and investments, and rising with inflation.{plan.saveUntil === null || plan.saveUntil >= plan.spending.from ? ' Contributions carry on too, unless you set the last year you contribute.' : ''}</p></>}
+    {debts.length > 0 && <Fold label="Paid on debts each year" {...fold('debts')} value={money(sum(paid))} note={paid.length ? names(paid.map((a: any) => a.name)) : 'Debts stay the same until you enter payments'}>
+      <div className="scroll"><table className="edit"><thead><tr><th>Debt</th><th className="n">Owed today</th><th>Interest rate (%)</th><th>Paid a year ($)</th></tr></thead><tbody>
+        {debts.map((a: any) => <tr key={a.id}><td>{a.name}</td><td className="n">{money(a.cents === null ? null : -a.cents)}</td><td><Percent blank label={`Interest rate on ${a.name}`} placeholder="0" value={own(a).growth} onChange={(g: number | null) => acct(a, { growth: g })} /></td><td><Dollars blank label={`Paid each year on ${a.name}`} placeholder="0" min={0} value={own(a).yearly} onChange={(yearly: number | null) => acct(a, { yearly })} /></td></tr>)}</tbody></table></div>
+      <p className="muted small">Payments cover interest first.</p></Fold>}
 
-    <h3>A bad year</h3>
-    <label className="check"><input type="checkbox" checked={!!plan.drop} onChange={(e) => up({ drop: e.target.checked ? { year: y + 2, pct: 0.35 } : null })} /> Add a market drop</label>
-    {plan.drop && <div className="map"><label><span>Year</span><Year label="Year of the drop" value={plan.drop.year} onChange={(year: number) => up({ drop: { ...plan.drop, year } })} /></label><label><span>All investments fall by (%)</span><Percent label="Size of the drop" min={0} max={95} value={plan.drop.pct} onChange={(p: number) => up({ drop: { ...plan.drop, pct: p } })} /></label></div>}
+    {plan.events.length > 0 && <Fold label="Costs and windfalls" {...fold('events')} value={`${total > 0 ? '+' : ''}${money(total)}`} note={plan.events.map((e: any) => `${e.label || 'Unnamed'} ${e.year}`).join(', ')}>
+      <ul className="items events">{plan.events.map((e: any, i: number) => <OneTime key={i} e={e} projects={data.projects} set={(p: object | null) => up({ events: replace(plan.events, i, p) })} />)}</ul>
+      <button type="button" className="link" onClick={() => up({ events: [...plan.events, { year: y + 1, label: '', cents: 0 }] })}>+ Add a cost or windfall</button></Fold>}
+
+    {plan.drop && <Fold label="Market drop" {...fold('drop')} value={`−${show(plan.drop.pct)}%`} note={`In ${plan.drop.year}`}>
+      <div className="fields"><label><span>Year</span><Year label="Year of the drop" value={plan.drop.year} onChange={(year: number) => up({ drop: { ...plan.drop, year } })} /></label><label><span>Investments fall by (%)</span><Percent label="Size of the drop" min={0} max={95} value={plan.drop.pct} onChange={(p: number) => up({ drop: { ...plan.drop, pct: p } })} /></label></div>
+      <button type="button" className="link" onClick={() => up({ drop: null })}>Remove</button></Fold>}
+
+    {spend && <Fold label="Retirement spending" {...fold('spending')} value={`${money(spend.yearly / 12)} a month`} note={`From ${spend.from}${spend.linked ? ', as on the Retirement page' : ''}`}>
+      {spend.linked ? <p>This follows your age, monthly spending and tax on the <a href="#/retirement">Retirement page</a>. One-time costs there aren’t included.</p>
+        : <div className="fields"><label><span>From year</span><Year label="Spend from year" value={spend.from} onChange={(from: number) => setSpend({ from })} /></label><label><span>Spending a month ($)</span><Num label="Spending a month" scale={100 / 12} min={0} max={1e10} value={spend.yearly} onChange={(n) => setSpend({ yearly: Math.round(n!) })} /></label><label><span>Tax on withdrawals (%)</span><Percent label="Tax on withdrawals" min={0} max={95} value={spend.tax} onChange={(tax: number) => setSpend({ tax })} /></label></div>}
+      <p className="muted small">In today’s money, taken evenly from cash and investments, and rising with inflation.{plan.saveUntil === null || plan.saveUntil >= spend.from ? ' You also keep adding money, unless you set the last year you add.' : ''}</p>
+      <div className="row">{spend.linked ? <button type="button" className="link" onClick={() => { const { linked, ...last } = spend; up({ spending: last }); }}>Use other figures</button> : data.retirement && <button type="button" className="link" onClick={() => up({ spending: data.retirement })}>Use the Retirement page’s figures</button>}<button type="button" className="link" onClick={() => up({ spending: null })}>Remove</button></div></Fold>}
+
+    <Fold label="Assumptions" {...fold('rest')} note={`${show(plan.inflation)}% inflation, ${show(plan.withdrawal)}% withdrawn a year, shown through ${plan.endYear}`}>
+      <div className="fields"><label><span>Inflation (%)</span><Percent label="Inflation" min={-5} max={50} value={plan.inflation} onChange={(inflation: number) => up({ inflation })} /></label><label><span>Withdrawal rate (%)</span><Percent label="Withdrawal rate" min={0.1} max={50} value={plan.withdrawal} onChange={(withdrawal: number) => up({ withdrawal })} /></label><label><span>Show through</span><Year label="Show through" value={plan.endYear} onChange={(endYear: number) => up({ endYear })} /></label></div>
+      <p className="muted small">Every plan and the Retirement page use the same inflation and withdrawal rate, so saving a change here changes them all.</p></Fold>
+
+    <div className="row more"><span className="muted small">Add to this plan</span>
+      {free.length > 0 && <select aria-label="Add a stock or coin with its own path" value="" onChange={(e) => { up({ holdings: [...plan.holdings, { key: e.target.value, growth: 0.07, changes: [], sales: [], tax: 0.15 }] }); setOpen(e.target.value); }}><option value="">Stock or coin…</option>{free.map((h: any) => <option key={h.key} value={h.key}>{h.label} ({money(h.cents)})</option>)}</select>}
+      <button type="button" onClick={() => { up({ events: [...plan.events, { year: y + 1, label: '', cents: 0 }] }); setOpen('events'); }}>Cost or windfall</button>
+      {!plan.drop && <button type="button" onClick={() => { up({ drop: { year: y + 2, pct: 0.35 } }); setOpen('drop'); }}>Market drop</button>}
+      {!spend && <button type="button" onClick={() => { up({ spending: data.retirement ?? { from: Math.max(y + 1, plan.saveUntil ? plan.saveUntil + 1 : y + 10), yearly: 6000000, tax: 0.15 } }); setOpen('spending'); }}>Retirement spending</button>}</div>
   </Card>;
+}
+
+/** A stock or coin with its own growth, price changes and sales. */
+function Holding({ h, d, y, fold, set, remove }: any) {
+  const name = d?.label ?? h.key.slice(2);
+  const says = [...h.changes.map((c: any) => `${c.price !== null ? `${price(c.price)} in ${c.year}, then ${show(c.growth)}%` : `Then ${show(c.growth)}% from ${c.year}`}`),
+    ...h.sales.map((s: any) => `Sell ${s.unit === 'shares' ? `${qty(s.amount)} shares` : money(s.amount)} a year, ${s.to ? `${s.from} to ${s.to}` : `from ${s.from}`}`)];
+  return <Fold label={name} {...fold} value={`${show(h.growth)}%`} note={d ? says.join('. ') || 'No sales' : 'You don’t hold this now, so it has no effect'}>
+    {d && <p className="muted small">{qty(d.quantity)} worth {money(d.cents)}, {price(d.cents / d.quantity / 100)} each.</p>}
+    <div className="fields"><label><span>Growth a year (%)</span><Percent label={`Growth of ${name}`} value={h.growth} onChange={(growth: number) => set({ growth })} /></label>
+      {h.sales.length > 0 && <label><span>Tax (% of the sale)</span><Percent label={`Tax on sales of ${name}`} min={0} max={95} value={h.tax} onChange={(tax: number) => set({ tax })} /></label>}</div>
+    {h.changes.map((c: any, k: number) => { const ch = (p: object | null) => set({ changes: replace(h.changes, k, p) }); return <div key={k} className="fields">
+      <label><span>From</span><Year className="short" label="Change from year" value={c.year} onChange={(year: number) => ch({ year })} /></label><label><span>Growth becomes (%)</span><Percent label="New growth" value={c.growth} onChange={(growth: number) => ch({ growth })} /></label>
+      <label><span>Price that year ($)</span><Num blank label="Price at the end of that year" placeholder="Optional" min={0} max={1e9} value={c.price} onChange={(p) => ch({ price: p })} /></label><X what="this change" go={() => ch(null)} /></div>; })}
+    {h.sales.map((s: any, k: number) => { const A = s.unit === 'shares' ? Num : Dollars, ch = (p: object | null) => set({ sales: replace(h.sales, k, p) }); return <div key={k} className="fields">
+      <label><span>Sell each year</span><A className="short" label="Amount to sell each year" min={0} value={s.amount} onChange={(amount: any) => ch({ amount })} /></label>
+      <label><span>In</span><select aria-label="Sell in" value={s.unit} onChange={(e) => { const p = d ? d.cents / d.quantity : 100, toShares = e.target.value === 'shares', c = (n: number) => Math.round(toShares ? n / p : n * p); ch({ unit: e.target.value, amount: c(s.amount), increase: c(s.increase) }); }}><option value="shares">Shares</option><option value="dollars">Dollars</option></select></label>
+      <label><span>From</span><Year className="short" label="First year of sales" value={s.from} onChange={(from: number) => ch({ from })} /></label><label><span>Until</span><Year className="short" blank label="Last year of sales" placeholder="No end" value={s.to} onChange={(to: number | null) => ch({ to })} /></label>
+      <label><span>More each year</span><A className="short" label="Sell this much more each year" value={s.increase} onChange={(increase: any) => ch({ increase })} /></label><X what="these sales" go={() => ch(null)} /></div>; })}
+    <div className="row"><button type="button" className="link" onClick={() => set({ sales: [...h.sales, { from: y + 1, to: null, unit: 'shares', amount: d ? Math.max(1, Math.round(d.quantity / 20)) : 1, increase: 0 }] })}>+ Sell some each year</button><button type="button" className="link" onClick={() => set({ changes: [...h.changes, { year: y + 5, growth: h.growth, price: null }] })}>+ Change growth later</button><button type="button" className="link" onClick={remove}>Remove its own path</button></div>
+  </Fold>;
+}
+
+/** The amount is typed without a sign: whether it comes in or goes out is a choice of its own. */
+function OneTime({ e, projects, set }: any) {
+  const [gain, setGain] = useState(e.cents > 0), flip = (g: boolean) => { setGain(g); set({ cents: g ? Math.abs(e.cents) : 0 - Math.abs(e.cents) }); };
+  useEffect(() => { if (e.cents) setGain(e.cents > 0); }, [e.cents]);
+  return <li><Year className="year" label="Year" value={e.year} onChange={(year: number) => set({ year })} />
+    {e.projectId ? <><span className="linked">{e.label}<small className="muted block">From <a href="#/projects">Projects</a></small></span><span>{money(-e.cents)}</span><button type="button" className="link" onClick={() => set({ projectId: undefined })}>Unlink</button></>
+      : <><select aria-label="Cost or windfall" value={gain ? 'in' : 'out'} onChange={(x) => flip(x.target.value === 'in')}><option value="out">Cost</option><option value="in">Windfall</option></select><input className="name" aria-label="What for" placeholder="What for" maxLength={200} value={e.label} onChange={(x) => set({ label: x.target.value })} />
+        <Dollars label="Amount" min={0} value={Math.abs(e.cents)} onChange={(c: number) => set({ cents: gain ? c : 0 - c })} />
+        {projects.some((p: any) => !p.done) && <select aria-label="Use a project" value="" onChange={(x) => { const p = projects.find((q: any) => q.id === +x.target.value); set({ projectId: p.id, label: p.name, cents: 0 - p.cents }); }}><option value="">Use a project…</option>{projects.filter((p: any) => !p.done).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</>}
+    <X what={e.label || 'this amount'} go={() => set(null)} /></li>;
 }
 
 // ---- Year by year ----

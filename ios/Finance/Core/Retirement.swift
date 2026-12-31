@@ -2,20 +2,18 @@ import Foundation
 
 /// What retirement needs and when savings get there. The server does the sums, in today's money.
 struct RetirementPage: Decodable {
-    struct Input: Decodable { let growth: Double; let partialAge: Int }
-    struct Need: Decodable { let annual: Int; let basic: Int; let full: Int }
+    struct Input: Decodable { let growth: Double }
+    struct Need: Decodable { let annual: Int; let goal: Int }
     struct Point: Decodable, Identifiable { let date: String; let age: Int; let cents: Int; var id: String { date } }
-    struct Rate: Decodable, Identifiable { let growth: Double; let cents: Int; let basic: Int?; let full: Int?; var id: Double { growth } }
-    struct Plan: Decodable { let name: String; let lastAge: Int; let cents: Int?; let basic: Int?; let full: Int?; let points: [Point] }
+    struct Rate: Decodable, Identifiable { let growth: Double; let cents: Int; let reached: Int?; var id: Double { growth } }
+    struct Plan: Decodable { let name: String; let lastAge: Int; let cents: Int?; let reached: Int?; let points: [Point] }
     struct Result: Decodable {
         let age: Int
         let target: Int
         let need: Need
-        let atFull: Int
-        let surplusBasic: Int
-        let surplusFull: Int
-        let basicAge: Int?
-        let fullAge: Int?
+        let atTarget: Int
+        let surplus: Int
+        let goalAge: Int?
         let progress: Double?
         let points: [Point]
         let rates: [Rate]
@@ -23,17 +21,15 @@ struct RetirementPage: Decodable {
 
         /// Nothing has been entered on the web page yet.
         var isEmpty: Bool { need.annual <= 0 }
-        var good: Bool { surplusBasic >= 0 && surplusFull >= 0 }
-        var headline: String { fullAge.map { $0 <= age ? "Already" : "At age \($0)" } ?? "Not by age 100" }
+        var good: Bool { surplus >= 0 }
+        var headline: String { goalAge.map { $0 <= age ? "Already" : "At age \($0)" } ?? "Not by age 100" }
 
-        func verdict(partialAge: Int) -> String {
-            if good { return "At \(target) you’d have \(Money.whole(atFull)). That covers both goals, with \(Money.whole(surplusFull)) to spare." }
-            if surplusBasic >= 0 { return "At \(target) you’d have \(Money.whole(atFull)). That covers the basic goal, but is \(Money.whole(-surplusFull)) short of the full one." }
-            return "At \(partialAge)\(partialAge == target ? "" : ", when partial retirement starts,") you’d be \(Money.whole(-surplusBasic)) short of the basic goal."
+        var verdict: String {
+            "At \(target) you’d have \(Money.whole(atTarget)). " + (good ? "That covers your goal, with \(Money.whole(surplus)) to spare." : "That’s \(Money.whole(-surplus)) short of your goal.")
         }
-        /// The line stops well above the goals, so that a long, fast climb doesn't flatten them.
+        /// The line stops well above the goal, so that a long, fast climb doesn't flatten it.
         var shown: [Point] {
-            let top = 1.5 * Double(max(need.full, atFull))
+            let top = 1.5 * Double(max(need.goal, atTarget))
             guard let over = points.firstIndex(where: { Double($0.cents) > top }) else { return points }
             return Array(points.prefix(max(2, over)))
         }
