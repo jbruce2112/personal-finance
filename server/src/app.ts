@@ -17,7 +17,7 @@ import { buildPreview, commitImport, undoImport, type ImportOptions } from './im
 import { ImportError } from './import/types.js';
 import { isoDate, today } from './import/values.js';
 import { planRoutes } from './plans.js';
-import { retirementRoutes } from './retirement.js';
+import { retirementGoal, retirementRoutes } from './retirement.js';
 import { refreshPrices, quoteSymbol, yahoo, type QuoteSource, type RefreshResult, type Security } from './prices.js';
 import { Valuer, type PositionRow } from './valuation.js';
 
@@ -113,7 +113,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   };
   app.get('/api/overview', async (req) => {
     const range = (req.query as any).range ?? 'all', now = today(), v = new Valuer(db);
-    const current = v.totals(now);
+    const current = v.totals(now), goal = retirementGoal(db, v, now);
     const from = ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? '1900-01-01';
     const series = v.changeDates(from, now).map((d) => v.totals(d)).filter((t) => t.known);
     const known = v.changeDates('1900-01-01', now, Infinity);
@@ -128,7 +128,8 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return {
       ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => summarize(v, l, now)), series,
       changes: [change('1 month', back(now, 1), 10), change('This year', `${+now.slice(0, 4) - 1}-12-31`, 31), change('1 year', back(now, 12), 45)].filter(Boolean),
-      goals: (db.prepare('SELECT id, name, cents, basis, year FROM goals ORDER BY id').all() as { cents: number; basis: 'net' | 'investments' }[]).map((g) => ({ ...g, current: current[g.basis] })),
+      // A list, because that's what older iPhone apps read.
+      goals: goal === null ? [] : [{ id: 0, name: 'Retirement', cents: goal, basis: 'investments', year: null, current: current.investments }],
     };
   });
 
@@ -325,7 +326,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   app.decorate('refreshIfEnabled', async () => { if (getSetting(db, 'quotes', false)) await refresh(); });
 
   // ---- Settings ----
-  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), lastBackup: getSetting(db, 'lastBackup', null) }));
+  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), lastBackup: getSetting(db, 'lastBackup', null), plans: (db.prepare('SELECT count(*) n FROM scenarios').get() as { n: number }).n }));
   app.put('/api/settings', body({
     quotes: { type: 'boolean' },
     birthYear: { type: ['integer', 'null'], minimum: 1900, maximum: 2100 },

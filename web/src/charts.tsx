@@ -67,8 +67,8 @@ export function NetWorthChart({ points }: { points: Point[] }) {
 }
 
 export interface Line { label: string; color: string; points: { date: string; v: number }[]; dashed?: boolean }
-/** What happened, then where one or two plans lead. `goals` are dashed lines that can move with inflation. */
-export function PlanChart({ history, lines, goals, note }: { history: Line; lines: Line[]; goals: Line[]; note: (date: string) => string | null }) {
+/** What happened, then where a projection leads. `goals` are dashed lines. */
+export function ProjectionChart({ history, lines, goals, note }: { history: Line; lines: Line[]; goals: Line[]; note: (date: string) => string | null }) {
   const [ref, w] = useWidth(), [at, setAt] = useState<string | null>(null);
   const h = 300, L = 56, R = 14, T = 16, B = 26, all = [history, ...lines], pts = all.flatMap((l) => l.points);
   const dates = [...new Set(pts.map((p) => p.date))].sort();
@@ -87,7 +87,7 @@ export function PlanChart({ history, lines, goals, note }: { history: Line; line
     <div>
       {legend.length > 1 && <ul className="keys">{legend.map((l) => <li key={l.label}><i style={{ background: l.color }} />{l.label}</li>)}{shown.length > 0 && <li><i className="dash" />{shown.length > 1 ? 'Goals' : 'Goal'}</li>}</ul>}
       <div ref={ref} className="chart">
-        {w > 0 && <svg width={w} height={h} role="img" aria-label={`${lines.map((l) => `${l.label} reaches ${money(l.points.at(-1)?.v)} by ${day(l.points.at(-1)?.date ?? null)}`).join('. ')}. The table below has every year.`} tabIndex={0}
+        {w > 0 && <svg width={w} height={h} role="img" aria-label={`${lines.map((l) => `${l.label} reaches ${money(l.points.at(-1)?.v)} by ${day(l.points.at(-1)?.date ?? null)}`).join('. ')}.`} tabIndex={0}
           onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerDown={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
           onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(dates[Math.max(0, Math.min(dates.length - 1, (at ? dates.indexOf(at) : dates.length - 1) + d))]); } }}>
           {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}

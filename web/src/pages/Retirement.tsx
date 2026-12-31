@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { PlanChart, SplitBar } from '../charts';
-import { api, money, pct, useApi } from '../lib';
-import { Card, Field, Fold, Form, LoadError, Notice } from '../ui';
-import { Dollars, Num, Percent } from './Plan';
+import { ProjectionChart, SplitBar } from '../charts';
+import { Dollars, Num, Percent } from '../inputs';
+import { api, day, money, pct, useApi } from '../lib';
+import { Card, Confirm, Field, Fold, Form, LoadError, Notice } from '../ui';
 
 type Msg = { tone: 'good' | 'bad'; text: string } | null;
 const short = (x: number) => pct(x, (+(x * 100).toFixed(4)) % 1 ? 2 : 0);
 
 export function RetirementPage() {
-  const [plan, setPlan] = useState<number | null>(null), { data, error, reload } = useApi(`/retirement${plan === null ? '' : `?planId=${plan}`}`), [msg, setMsg] = useState<Msg>(null);
+  const { data, error, reload } = useApi('/retirement'), [msg, setMsg] = useState<Msg>(null);
   if (error) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   if (data.birthYear === null) return <Birth done={reload} />;
@@ -22,7 +22,7 @@ export function RetirementPage() {
       setMsg({ tone: 'good', text: 'Retirement figures loaded.' });
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
   };
-  return <>{msg && <Notice tone={msg.tone}>{msg.text}</Notice>}<Calculator data={data} pickPlan={setPlan} load={load} reload={reload} /></>;
+  return <>{msg && <Notice tone={msg.tone}>{msg.text}</Notice>}<Calculator data={data} load={load} reload={reload} /></>;
 }
 
 function Birth({ done }: { done: () => void }) {
@@ -40,7 +40,7 @@ function Lines({ items, set, add, max }: { items: any[]; set: (l: any[]) => void
 }
 const named = (l: any[]) => l.filter((x) => x.cents).map((x) => x.name || 'Unnamed').join(', ');
 
-function Calculator({ data, pickPlan, load, reload }: any) {
+function Calculator({ data, load, reload }: any) {
   const [draft, setDraft] = useState<any>(data.input), [live, setLive] = useState<any>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(data.started ? '' : 'spend'), fold = (id: string) => ({ open: open === id, onToggle: () => setOpen(open === id ? '' : id) });
   const savedKey = JSON.stringify(data.input), dirty = JSON.stringify(draft) !== savedKey;
@@ -49,14 +49,14 @@ function Calculator({ data, pickPlan, load, reload }: any) {
   useEffect(() => {
     if (!dirty) { setLive(null); setErr(''); return; }
     let on = true;
-    const t = setTimeout(() => api('/retirement/try', 'POST', { input: draft, planId: data.planId }).then((r) => { if (on) { setLive(r); setErr(''); } }, (e) => on && setErr(e.message)), 200);
+    const t = setTimeout(() => api('/retirement/try', 'POST', { input: draft }).then((r) => { if (on) { setLive(r); setErr(''); } }, (e) => on && setErr(e.message)), 200);
     return () => { on = false; clearTimeout(t); };
-  }, [draft, dirty, data.planId]);
+  }, [draft, dirty]);
   const save = async () => { setBusy(true); setErr(''); try { await api('/retirement', 'PUT', { input: draft }); reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
 
   const r = (live ?? data).result, n = r.need, p = r.pay, d = draft, up = (x: object) => setDraft({ ...d, ...x });
   const rate = (k: string, label: string, min: number, max: number) => <label><span>{label} (%)</span><Percent label={label} min={min} max={max} value={d[k]} onChange={(v: number) => up({ [k]: v })} /></label>;
-  const when = (a: number | null, last = 100) => (a === null ? `Not by ${last}` : a <= r.age ? 'Now' : `Age ${a}`);
+  const when = (a: number | null) => (a === null ? 'Not by 100' : a <= r.age ? 'Now' : `Age ${a}`);
   // What was typed adds up here at once, before the server has answered.
   const monthly = d.spend.reduce((s: number, l: any) => s + (d.payoff && l.loan ? 0 : l.cents), 0), owed = d.payoff ? d.owed ?? data.mortgage : 0, costs = d.costs.reduce((s: number, l: any) => s + l.cents, 0) + owed;
   const empty = n.annual <= 0, hasLoan = d.spend.some((l: any) => l.loan), years = d.age - r.age;
@@ -70,11 +70,12 @@ function Calculator({ data, pickPlan, load, reload }: any) {
           <h1>{empty ? 'When can you retire?' : r.goalAge === null ? 'Not by age 100' : r.goalAge <= r.age ? 'Already' : `At age ${r.goalAge}`}</h1></div>
           <dl className="stats"><div><dt>Saved today</dt><dd>{money(data.investments)}</dd></div>{!empty && <div><dt>Retirement goal</dt><dd>{money(n.goal)}</dd></div>}{!empty && r.progress !== null && <div><dt>Progress</dt><dd>{pct(r.progress)}</dd></div>}</dl></div>
         {!empty && <Notice tone={r.surplus >= 0 ? 'good' : 'warn'}>At {r.target} you’d have {money(r.atTarget)}. {r.surplus >= 0 ? `That covers your goal, with ${money(r.surplus)} to spare.` : `That’s ${money(-r.surplus)} short of your goal.`}</Notice>}
-        {data.plans.length > 0 && <div className="row controls"><label>Compare with <select value={data.planId} disabled={dirty} title={dirty ? 'Save or discard your changes first' : undefined} onChange={(e) => pickPlan(+e.target.value)}><option value={0}>Nothing</option>{data.plans.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></div>}
-        <PlanChart history={{ label: '', color: 'var(--text)', points: [] }} goals={empty ? [] : [{ label: 'Goal', color: 'var(--muted)', points: r.points.map((x: any) => ({ date: x.date, v: n.goal })) }]} note={(x) => `age ${+x.slice(0, 4) - data.birthYear}`}
-          lines={[{ label: `This page, at ${short(d.growth)} a year`, color: 'var(--c1)', points: mine.map((x: any) => ({ date: x.date, v: x.cents })) }, ...(r.plan ? [{ label: `${r.plan.name}, from the Plan page`, color: 'var(--c2)', points: r.plan.points.map((x: any) => ({ date: x.date, v: x.cents })) }] : [])]} />
+        <ProjectionChart history={{ label: '', color: 'var(--text)', points: [] }} goals={empty ? [] : [{ label: 'Goal', color: 'var(--muted)', points: r.points.map((x: any) => ({ date: x.date, v: n.goal })) }]} note={(x) => `age ${+x.slice(0, 4) - data.birthYear}`}
+          lines={[{ label: `At ${short(d.growth)} a year`, color: 'var(--c1)', points: mine.map((x: any) => ({ date: x.date, v: x.cents })) }]} />
         <p className="muted small">Everything is in today’s money. An estimate, not a forecast: it assumes the same return every year.</p>
       </Card>
+
+      {(data.track || (data.started && !empty && years > 0)) && <Pace data={data} dirty={dirty} canStart={data.started && !empty && years > 0} reload={reload} />}
 
       <Card title="Your retirement">
         <Fold label="Retire at" {...fold('age')} value={`Age ${d.age}`} note={years > 0 ? `${years} ${years === 1 ? 'year' : 'years'} from now` : 'Now'}>
@@ -90,14 +91,12 @@ function Calculator({ data, pickPlan, load, reload }: any) {
           <details><summary>Work it out from my pay</summary><Pay d={d} p={p} lim={data.limits} up={up} /></details></Fold>
         <Fold label="Investments grow" {...fold('growth')} value={short(d.growth)} note="A year, before inflation"><div className="fields">{rate('growth', 'Growth a year', -50, 500)}</div></Fold>
         <Fold label="Assumptions" {...fold('rest')} note={`${short(d.tax)} tax, ${short(d.withdrawal)} withdrawn a year, ${short(d.inflation)} inflation`}>
-          <div className="fields">{rate('tax', 'Tax on withdrawals', 0, 95)}{rate('withdrawal', 'Withdrawal rate', 0.1, 50)}{rate('inflation', 'Inflation', -5, 50)}</div>
-          <p className="muted small">Every plan on the Plan page uses the same withdrawal rate and inflation, so saving a change here changes them all.</p></Fold>
+          <div className="fields">{rate('tax', 'Tax on withdrawals', 0, 95)}{rate('withdrawal', 'Withdrawal rate', 0.1, 50)}{rate('inflation', 'Inflation', -5, 50)}</div></Fold>
         {!empty && <p className="more small muted">{money(n.annual)} a year is {money(n.gross)} before tax. At {short(d.withdrawal)} withdrawn a year, that takes {money(n.pot)}{n.goal > n.pot ? `, and one-time costs make it ${money(n.goal)}` : ''}.</p>}
       </Card>
 
       {!empty && <Card title="How much depends on the return"><p className="muted">The same savings and goal, with only the return changed.</p><div className="scroll"><table><thead><tr><th>Yearly return</th><th className="n">Saved at {r.target}</th><th className="n">Reach your goal</th></tr></thead><tbody>
-        {r.rates.map((x: any) => <tr key={x.growth} className={x.growth === d.growth ? 'pick' : ''}><th scope="row">{short(x.growth)}</th><td className="n">{money(x.cents)}</td><td className="n">{when(x.reached)}</td></tr>)}
-        {r.plan && <tr><th scope="row">{r.plan.name}</th><td className="n">{r.plan.cents === null ? `Ends at ${r.plan.lastAge}` : money(r.plan.cents)}</td><td className="n">{when(r.plan.reached, r.plan.lastAge)}</td></tr>}</tbody></table></div></Card>}
+        {r.rates.map((x: any) => <tr key={x.growth} className={x.growth === d.growth ? 'pick' : ''}><th scope="row">{short(x.growth)}</th><td className="n">{money(x.cents)}</td><td className="n">{when(x.reached)}</td></tr>)}</tbody></table></div></Card>}
 
       {!empty && data.investments > 0 && <Card title="Getting to 59½"><p>{r.bridge.years === 0 ? 'You’d be past 59½ at your target age, so your retirement accounts are open to you without a penalty.' : `Retiring at ${r.target} leaves ${r.bridge.years} years before a 401k opens without a penalty. That takes about ${money(r.bridge.need)}${n.goal > n.pot ? ', with your one-time costs' : ''}. If today’s split holds, your other investments would have about ${money(r.bridge.have)} by then, so ${r.bridge.have >= r.bridge.need ? 'it’s covered' : `you’d be ${money(r.bridge.need - r.bridge.have)} short`}.`}</p>
         <SplitBar parts={[{ label: 'Brokerage and crypto, open at any age', cents: data.open, color: 'var(--c1)' }, { label: 'Retirement accounts and HSA', cents: data.investments - data.open, color: 'var(--c2)' }]} /></Card>}
@@ -108,6 +107,26 @@ function Calculator({ data, pickPlan, load, reload }: any) {
       {dirty && <div className="commit"><span className="muted">Nothing is kept until you save.</span><button disabled={busy} onClick={() => setDraft(data.input)}>Discard</button><button className="primary" disabled={busy || !!err} onClick={save}>Save</button></div>}
     </>
   );
+}
+
+/** Real balances against the projection as it was on the day tracking started. */
+function Pace({ data, dirty, canStart, reload }: any) {
+  const t = data.track, [err, setErr] = useState('');
+  const track = (on: boolean) => api('/retirement/track', 'PUT', { on }).then(() => { setErr(''); reload(); });
+  const start = () => track(true).catch((e) => setErr(e.message));
+  const off = t && t.expected !== null ? data.investments - t.expected : 0, fresh = t?.date === data.date;
+  return <Card title="Are you on pace?">
+    {!t && <><p className="muted">Keep a copy of today’s projection. As your balances change, you’ll see whether you’re ahead of it or behind.</p><button disabled={dirty} onClick={start}>Track this</button>{dirty && <p className="muted small">Save your changes first.</p>}</>}
+    {t && <>
+      {fresh ? <p>Tracking started today, from {money(t.history[0].expected)}. Come back after your next balance update.</p>
+        : t.expected === null ? <p>You’ve passed {t.age}, the age this projection ran to.</p>
+          : <><Notice tone={off < 0 ? 'warn' : 'good'}>{off === 0 ? 'You’re right where you expected to be.' : <>You’re <b>{money(Math.abs(off))} {off < 0 ? 'behind' : 'ahead of'}</b> where you expected to be.</>} You have {money(data.investments)}, and expected {money(t.expected)} by now.</Notice>
+            <ProjectionChart history={{ label: 'Your investments', color: 'var(--c1)', points: t.history.map((x: any) => ({ date: x.date, v: x.cents })) }} lines={[{ label: `Expected on ${day(t.date)}`, color: 'var(--muted)', points: [...t.history.map((x: any) => ({ date: x.date, v: x.expected })), ...t.ahead.map((x: any) => ({ date: x.date, v: x.cents }))] }]} goals={[]} note={() => null} /></>}
+      <p className="muted small">From {day(t.date)}, with {money(t.saving)} saved a year and {short(t.growth)} growth. This part is in actual dollars, so what’s expected includes {short(t.inflation)} inflation.</p>
+      {t.newAccounts > 0 && <Notice tone="warn">{t.newAccounts === 1 ? 'An investment account was' : `${t.newAccounts} investment accounts were`} added since then, which changes the comparison. Start again to include {t.newAccounts === 1 ? 'it' : 'them'}.</Notice>}
+      <div className="row">{canStart && !dirty && <Confirm label="Start again from today" sure="Replace the old projection?" onConfirm={() => track(true)} />}<Confirm label="Stop tracking" sure="Stop, and delete this projection?" onConfirm={() => track(false)} /></div></>}
+    {err && <Notice tone="bad">{err}</Notice>}
+  </Card>;
 }
 
 function Pay({ d, p, lim, up }: any) {

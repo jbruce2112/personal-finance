@@ -72,30 +72,16 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 - A home can follow house prices in its metro area. On the account's page, choose **Follow house prices**. The latest value you entered then moves with the Federal Housing Finance Agency's quarterly index from the day you entered it. A quarter's figure stands for the middle of that quarter, with a straight line in between, and the value holds still after the newest one. It follows the area, not your house, and small areas can swing from quarter to quarter.
 - Debts are stored as negative numbers, so net worth is a plain sum.
 
-## Plan ahead
-
-**Plan** starts from today's balances and steps to each year-end. Make several plans and compare them; edits show on the chart straight away and are kept only when you save.
-
-- **Each year, in order:** growth, a market drop if you added one, contributions, planned sales, one-time amounts, then spending. The current year counts only for the part that's left.
-- **Holdings with their own path** have their own growth, price changes and sales. After-tax sale money goes to a transfer account, which counts as an investment. Tax is a share of the whole sale, not of the gain.
-- **Loans** charge interest monthly and stop at zero. Without a yearly payment they stay as they are.
-- **One-time costs and spending** come evenly from cash, investments and the transfer account. No sale tax is added for one-time costs.
-- **Retirement spending** can follow the Retirement page. It starts the year after the one you retire at the end of, and leaves out that page's one-time costs.
-- **Goals** can be in today's money, which makes the target rise with inflation.
-- **Tracking a plan** keeps a copy of its figures, so later edits don't move the target.
-
-**Save plans to a file** writes the assumptions as JSON, with accounts by name, to load into another copy of the app. Don't commit that file: it holds your numbers.
-
 ## Retirement
 
 **Retirement** works out what you need to retire, what you'll have, and the age the two meet. It needs your birth year. Everything is in today's money.
 
 - **What you'll need** is your monthly spending for a year, plus tax, divided by the withdrawal rate, with one-time costs on top.
 - **Paying off the house** drops the loan payment from the spending and adds what you'd still owe as a one-time cost. Without a figure of your own, that's today's mortgage balance.
-- **What you'll have** starts from today's investments and steps to each year-end, like plans. Growth after inflation is (1 + return) ÷ (1 + inflation) − 1, and savings are added at the end of the year. An age means the end of the year you turn it.
-- **Inflation and the withdrawal rate** are one pair for this page and every plan. Saving a change in one place changes them all.
+- **What you'll have** starts from today's investments and steps to each year-end. The current year counts only for the part that's left. Growth after inflation is (1 + return) ÷ (1 + inflation) − 1, and savings are added at the end of the year. An age means the end of the year you turn it.
 - **Older figures**, from when there was a basic and a full goal, open as one goal: the full one. Its fixed cost, health insurance and kids become one-time costs, and a partial retirement before the full one is left out.
-- **Compare with** draws one of your plans on the same chart, in today's money.
+- **Are you on pace?** keeps a copy of the projection when you press **Track this**, then shows whether your investments are ahead of it or behind. Later edits don't move it. This part is in the dollars of each day, so what's expected includes inflation, with a straight line between year-ends.
+- **The overview's goal** is the one from this page.
 - **Getting to 59½** compares the spending before that age, and your one-time costs, with what's outside retirement accounts and HSAs, if today's split holds.
 - **Yearly limits** for the 401(k), IRA and HSA are for people under 50 and are kept in `server/src/retirement.ts`.
 
@@ -119,16 +105,16 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## Projects
 
-**Projects** breaks a bigger job, such as a new deck, into lines with a cost each. The project costs what its lines add up to, and every place that uses it follows: its event and savings target in the cash plan, and one-time amounts in plans.
+**Projects** breaks a bigger job, such as a new deck, into lines with a cost each. The project costs what its lines add up to, and every place that uses it follows: its event and its savings target in the cash plan.
 
 - **Lines** can be ticked off as they're done. Copy rows from a spreadsheet and paste them into an empty line to add them all at once; a checkbox column is read as done, and totals are left out. Drag a line by its handle, or use the arrow keys on it, to change the order.
 - **Without lines**, a project has a single cost you type in.
-- **Deleting a project** removes its event from the cash plan. Savings targets and plans keep its last name and cost.
-- **Files.** A cash plan file holds the projects and their lines. A plan file names the project, and finds it again by name.
+- **Deleting a project** removes its event from the cash plan. Savings targets keep its last name and cost.
+- **Files.** A cash plan file holds the projects and their lines.
 
 ## iPhone app
 
-`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, plans and retirement, and can add balances and update prices. Imports, plan edits and account details stay in the web app.
+`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, the cash plan and retirement, and can add balances and update prices. Imports, retirement figures and account details stay in the web app.
 
 To install it you need a Mac with Xcode 26 or later:
 
@@ -187,4 +173,4 @@ swift test --package-path ios   # the iPhone app's shared code; also runs on Lin
 
 The **iPhone app** workflow builds the app, walks through it in a simulator against a server filled by `ios/seed.mjs`, and keeps pictures of each screen. It runs only on pull requests that touch `ios`.
 
-`server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/projection.ts` works out plans. Tests use made-up data; never commit real statements.
+`server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/retirement.ts` works out retirement. There used to be a Plan page with what-if plans and goals. Saved ones stay in the database, `plans.ts` and `projection.ts` still serve them to older iPhone apps, and **Settings** can save the plans to a file. Tests use made-up data; never commit real statements.

@@ -149,6 +149,6 @@ describe('plan API', () => {
     expect((await call('GET', '/api/plan')).body.goals).toEqual([{ ...g, id, cents: 6000, year: null, inflate: 1 }]);
     expect((await call('POST', '/api/goals', { ...g, year: 1990 })).code).toBe(400);
     await call('DELETE', `/api/goals/${id}`);
-    expect((await call('GET', '/api/overview')).body.goals).toEqual([]);
+    expect((await call('GET', '/api/plan')).body.goals).toEqual([]);
   });
 });

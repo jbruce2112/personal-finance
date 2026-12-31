@@ -38,15 +38,14 @@ describe('sign in', () => {
 });
 
 describe('net worth', () => {
-  it('adds assets, subtracts debts and tracks the goal', async () => {
+  it('adds assets, and subtracts debts', async () => {
     const lastYear = `${+today().slice(0, 4) - 1}-12-31`;
     await call('POST', '/api/accounts', { name: 'House', kind: 'property', cents: 50000000, date: lastYear });
     await call('POST', '/api/accounts', { name: 'Loan', kind: 'mortgage', cents: -30000000, date: lastYear });
     const { body: b } = await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' });
     expect((await call('PUT', `/api/accounts/${b.id}/positions`, { positions: [{ symbol: 'acme', quantity: 10, price: 5 }, { symbol: '', name: 'Cash', quantity: 100 }] })).code).toBe(200);
-    await call('POST', '/api/goals', { name: 'Freedom', cents: 100000, basis: 'investments' });
     const o = (await call('GET', '/api/overview?range=all')).body;
-    expect(o).toMatchObject({ net: 20015000, assets: 50015000, debts: -30000000, goals: [{ name: 'Freedom', current: 15000 }] });
+    expect(o).toMatchObject({ net: 20015000, assets: 50015000, debts: -30000000, goals: [] });
     expect(o.series[0]).toMatchObject({ date: lastYear, net: 20000000 });
     expect(o.series.at(-1).date).toBe(today());
     expect(o.changes.find((c: any) => c.label === 'This year')).toMatchObject({ cents: 15000, newAccounts: 1 });
