@@ -69,6 +69,7 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 - Bank, card and loan accounts start from the latest known balance and add later transactions. Without any balance, an account isn't counted until you add one.
 - Investment accounts are quantity × latest price. Their transactions are kept for reference and don't change the value.
 - With automatic prices on, a stock split multiplies the shares you held before it, so past values stay right and you don't need to edit the holding.
+- A home can follow house prices in its metro area. On the account's page, choose **Follow house prices**. The latest value you entered then moves with the Federal Housing Finance Agency's quarterly index from the day you entered it. A quarter's figure stands for the middle of that quarter, with a straight line in between, and the value holds still after the newest one. It follows the area, not your house, and small areas can swing from quarter to quarter.
 - Debts are stored as negative numbers, so net worth is a plain sum.
 
 ## Plan ahead
@@ -140,6 +141,8 @@ The app talks only to your server. Plain HTTP works for home network and Tailsca
 ## Privacy
 
 The app makes no outside requests by default. **Settings > Automatic prices** turns on lookups from Yahoo Finance, which send ticker symbols and a date range only. That endpoint is unofficial and may stop working; the last known prices are kept if it does.
+
+**Follow house prices**, on a home's page, downloads one public file from fhfa.gov, weekly while a home follows it. The file covers every metro area, so the request doesn't say which one is yours.
 
 ## Backups
 
