@@ -65,6 +65,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(y[1].rows[1].note, "Plan said $7")
         XCTAssertFalse(y[1].rows[1].isOut)
         XCTAssertEqual(y[0].lowestRow, 1)
+        // A real loan balance has its own line, which is never the fund's lowest point.
+        let paid: CashPage.Row = try Client.decode(Data(row("loan", "2030-02-01", 3, #","planned":900"#).replacingOccurrences(of: #""loan":null"#, with: #""loan":700"#).utf8))
+        XCTAssertEqual(paid.note, "Plan said $9, really $7")
+        let withLoan: CashPage.Year = try Client.decode(Data(year(2030, [row("initial", "2030-01-01", 9), row("scheduled", "2030-02-01", 3), row("loan", "2030-02-01", 3, #","planned":900"#)]).utf8))
+        XCTAssertEqual(withLoan.lowestRow, 1)
         XCTAssertEqual(y[0].planned(on: "2030-01-20", loan: false), 9)
     }
     func testRetirementWords() throws {
@@ -103,6 +108,7 @@ final class CoreTests: XCTestCase {
 
         let o: Overview = try await c.send("GET", "/overview?range=all")
         XCTAssertEqual(o.accounts.count, 7)
+        XCTAssertEqual(o.backupFailed, false)
         XCTAssertEqual(o.net, o.assets + o.debts)
         XCTAssertGreaterThan(o.series.count, 30)
         XCTAssertEqual(AccountGroup.allCases.map { o.total($0) }.enumerated().reduce(0) { $0 + ($1.offset == 3 ? -$1.element : $1.element) }, o.net)

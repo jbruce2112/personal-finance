@@ -2,11 +2,18 @@ import Charts
 import SwiftUI
 
 struct OverviewView: View {
+    @Environment(Session.self) private var session
     @AppStorage("range") private var range = "1y"
     static let ranges = [("1m", "1M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("5y", "5Y"), ("all", "All")]
 
     var body: some View {
         Loaded<Overview, _>(path: "/overview?range=\(range)") { o in
+            if o.backupFailed == true {
+                Section {
+                    Label { Text("The last automatic backup didn’t work.") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.down) }.font(.subheadline)
+                    if let server = session.client?.server, let url = URL(string: "/#/settings", relativeTo: server) { Link("See backups in the web app", destination: url.absoluteURL) }
+                }
+            }
             if o.accounts.isEmpty {
                 Section { Text("Nothing here yet. Import a file or add an account in the web app, and it will show up here.").foregroundStyle(.secondary) }
             } else {

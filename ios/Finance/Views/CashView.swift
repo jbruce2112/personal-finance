@@ -108,11 +108,11 @@ private struct CashRow: View {
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(r.isCheck ? Money.signed(r.cents) : Money.whole(r.cents))
+                if !r.isLoanCheck { Text(r.isCheck ? Money.signed(r.cents) : Money.whole(r.cents)) }
                 Text(Money.whole(r.balance)).font(.footnote).foregroundStyle(low ? Color.down : .secondary)
             }.monospacedDigit().fixedSize()
         }
-        .listRowBackground(r.isOut ? Color.moneyOut : r.isCheck ? Color.realBalance : nil)
+        .listRowBackground(r.isOut ? Color.moneyOut : r.isCheck || r.isLoanCheck ? Color.realBalance : nil)
         .accessibilityElement(children: .combine)
     }
 }

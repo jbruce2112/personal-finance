@@ -60,27 +60,33 @@ struct Client: Sendable {
     var token: String?
 
     /// No cookies and no URL cache: the token lives in the keychain, and saved figures in `Saved`.
-    private static let session: URLSession = {
+    private static let quick = session(timeout: 15), patient = session(timeout: 120)
+    private static func session(timeout: TimeInterval) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
         c.httpCookieStorage = nil
         c.urlCache = nil
-        c.timeoutIntervalForRequest = 15
+        c.timeoutIntervalForRequest = timeout
         return URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
-    }()
+    }
 
-    func data(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> Data {
+    /// `slow` is for work that keeps the server busy for a while before it answers.
+    func data(_ method: String, _ path: String, body: (any Encodable)? = nil, slow: Bool = false) async throws -> Data {
         guard let url = URL(string: "/api\(path)", relativeTo: server) else { throw Problem(message: "That address isn’t valid.") }
         var r = URLRequest(url: url)
         r.httpMethod = method
+        // A request has a limit of its own, 60 seconds unless it says otherwise.
+        let session = slow ? Self.patient : Self.quick
+        r.timeoutInterval = session.configuration.timeoutIntervalForRequest
         if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpBody = try JSONEncoder().encode(body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let data: Data, response: URLResponse
-        do { (data, response) = try await Self.session.data(for: r) } catch {
+        do { (data, response) = try await session.data(for: r) } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if slow, (error as? URLError)?.code == .timedOut { throw Problem(kind: .offline, message: "Your server is taking a long time to answer. It may still finish, so look again in a few minutes.") }
             throw Problem(kind: .offline, message: "Can’t reach your server.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0

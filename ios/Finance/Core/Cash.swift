@@ -3,7 +3,7 @@ import Foundation
 /// The year's cash plan. The server does the sums; this only says what they mean.
 struct CashPage: Decodable {
     struct Row: Decodable {
-        /// initial, amount, project, vest, payment, extra, move, scheduled or check.
+        /// initial, amount, project, vest, payment, extra, move, scheduled, check or loan. The last two are real balances, of the fund and of the loan.
         let kind: String
         let date: String
         let name: String
@@ -20,8 +20,10 @@ struct CashPage: Decodable {
         let planned: Int?
 
         var isCheck: Bool { kind == "check" }
+        var isLoanCheck: Bool { kind == "loan" }
         var isOut: Bool { !isCheck && cents < 0 }
         var note: String? {
+            if isLoanCheck { return "Plan said \(Money.whole(planned))" + (loan.map { ", really \(Money.whole($0))" } ?? "") }
             if let planned { return "Plan said \(Money.whole(planned))" }
             if let shares, let keep { return price == nil ? "\(quantity(shares)) shares, no price yet" : "\(quantity(shares)) shares × \(Money.price(price)) × \(percent(keep, digits: 0))" }
             if notNeeded == true { return "The loan is already paid off" }
@@ -68,7 +70,7 @@ struct CashPage: Decodable {
             return loan ? r?.loan : r?.balance
         }
         /// Where the lowest point is in the list. A real balance replaces what the plan said for that day.
-        var lowestRow: Int? { rows.lastIndex { $0.date == lowest.date && $0.balance == lowest.cents } }
+        var lowestRow: Int? { rows.lastIndex { !$0.isLoanCheck && $0.date == lowest.date && $0.balance == lowest.cents } }
     }
     struct Loan: Decodable { let name: String; let date: String }
     struct Settings: Decodable { let start: Start?; let cushion: Int; let loan: Loan? }
