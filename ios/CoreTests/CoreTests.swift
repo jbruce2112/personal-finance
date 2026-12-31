@@ -121,6 +121,14 @@ final class CoreTests: XCTestCase {
         d = try await c.send("GET", "/accounts/\(card.id)")
         XCTAssertEqual(d.balances.count, 36)
 
+        XCTAssertNil(d.outlook)
+
+        let home = try XCTUnwrap(o.accounts.first { $0.name == "Home loan" })
+        XCTAssertFalse(home.isStale())
+        d = try await c.send("GET", "/accounts/\(home.id)")
+        XCTAssertEqual(d.outlook?.next.map { $0.interest + $0.principal }, 190_000)
+        XCTAssertNotNil(d.outlook?.payoff)
+
         let b = try XCTUnwrap(o.accounts.first { $0.name == "Index brokerage" })
         d = try await c.send("GET", "/accounts/\(b.id)")
         XCTAssertEqual(d.positions?.count, 3)

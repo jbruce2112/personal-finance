@@ -15,6 +15,13 @@ struct AccountView: View {
                 Text(a.asOf == nil ? "No balance yet" : "As of \(Day.label(a.asOf))").foregroundStyle(.secondary)
                 Button("Add a balance", systemImage: "plus") { adding = true }
             }
+            if let next = d.outlook?.next {
+                Section {
+                    AmountRow(amount: Money.exact(next.principal)) { Text("Off the loan on \(Day.label(next.date))") }
+                    AmountRow(amount: Money.exact(next.interest)) { Text("Interest") }
+                    if let payoff = d.outlook?.payoff { AmountRow(amount: Day.month(payoff)) { Text("Paid off") } }
+                } header: { Text("Next payment") } footer: { Text("This balance goes down by itself each month, as an estimate. When a statement arrives, add its balance. The rate and payment are set in the web app.") }
+            }
             if let ps = d.positions, !ps.isEmpty {
                 Section("Holdings") { ForEach(ps) { p in
                     AmountRow(amount: Money.whole(p.cents)) {

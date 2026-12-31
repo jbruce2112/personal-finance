@@ -13,6 +13,7 @@ import { cashRoutes } from './cash.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
+import { loanRoutes, outlook } from './loans.js';
 import { buildPreview, commitImport, undoImport, type ImportOptions } from './import/pipeline.js';
 import { ImportError } from './import/types.js';
 import { isoDate, today } from './import/values.js';
@@ -101,9 +102,9 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   });
 
   // ---- Overview ----
-  /** A home that follows the index is as fresh as the last look at the index, even if the value was entered long ago. */
+  /** A home that follows the index is as fresh as the last look at the index, even if the value was entered long ago. A loan is as fresh as the last payment it counted. */
   const asOf = (v: Valuer, l: Valuer['accounts'][number]) => {
-    const entered = v.asOf(l), checked = l.index && entered ? houseStatus(db).checked : null;
+    const entered = v.asOf(l), checked = !entered ? null : l.index ? houseStatus(db).checked : v.lastPaid(l, today());
     return checked && checked > entered! ? checked : entered;
   };
   const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => ({ ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: asOf(v, l), hasPositions: !!v.positions(l, d) });
@@ -177,6 +178,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const positions = priced(v.positions(l, now)), last = positions ? null : v.lastPositions(l, now);
     return {
       ...summarize(v, l, now),
+      outlook: l.account.loan && outlook(l.account.loan, -(v.value(l, now) ?? 0), now),
       follows: l.account.kind === 'property' ? followed(db, l.account.area) : null,
       positions,
       // Still a good start for the next list, when a newer balance has replaced it.
@@ -218,6 +220,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   retirementRoutes(app, db);
   cashRoutes(app, db);
   houseRoutes(app, db, houses);
+  loanRoutes(app, db);
 
   // ---- Holdings and prices ----
   app.get('/api/holdings', async () => {

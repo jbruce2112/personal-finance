@@ -48,11 +48,13 @@ enum Day {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
-    static func label(_ iso: String?) -> String {
+    static func label(_ iso: String?) -> String { format(iso, "MMM d, yyyy") }
+    static func month(_ iso: String?) -> String { format(iso, "MMMM yyyy") }
+    private static func format(_ iso: String?, _ pattern: String) -> String {
         guard let iso, let d = date(iso) else { return "–" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US")
-        f.dateFormat = "MMM d, yyyy"
+        f.dateFormat = pattern
         return f.string(from: d)
     }
 }
