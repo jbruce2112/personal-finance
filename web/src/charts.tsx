@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { compactMoney, day, money, pct } from './lib';
+import { compactMoney, day, money, pct, signed } from './lib';
 
 function useWidth() {
   const [w, setW] = useState(0);
@@ -197,6 +197,47 @@ export function Donut({ slices, label }: { slices: Slice[]; label: string }) {
       </div>
       <ul className="legend hover">{parts.map((p) => <li key={p.key} className={cur?.key === p.key ? 'on' : ''} {...hover(p.key)}><i style={{ background: p.color }} /><span>{p.label}</span><b>{money(p.cents)}</b><span className="muted">{pct(p.cents / total)}</span></li>)}</ul>
       {below.length > 0 && <p className="muted small">Leaves out {below.map((s) => `${s.label} (${money(s.cents)})`).join(', ')}, because a share can’t be below zero.</p>}
+    </div>
+  );
+}
+
+export interface Bar { id: string; label: string; title: string; net: number; parts: { label: string; color: string; cents: number }[] }
+/** What moved each period: gains stack up from zero, losses down, and a dot marks what's left of the two. Choosing a bar shows its details. */
+export function ChangesChart({ bars, on, onPick }: { bars: Bar[]; on: string; onPick: (id: string) => void }) {
+  const [ref, w] = useWidth(), [at, setAt] = useState<string | null>(null), [table, setTable] = useState(false);
+  const h = 250, L = 56, R = 8, T = 14, B = 26, side = (b: Bar, s: number) => b.parts.reduce((n, p) => n + Math.max(0, p.cents * s), 0);
+  const ys = ticks(0 - Math.max(0, ...bars.map((b) => side(b, -1))), Math.max(0, ...bars.map((b) => side(b, 1)))), y0 = ys[0], y1 = ys.at(-1)!;
+  const slot = (w - L - R) / bars.length, bw = Math.min(46, slot * 0.62), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B), mid = (i: number) => L + slot * (i + 0.5);
+  const keys = new Map(bars.flatMap((b) => b.parts.map((p) => [p.label, p.color] as const))), cur = bars.find((b) => b.id === at), every = Math.ceil(44 / (slot || 44));
+  const stack = (b: Bar) => {
+    let up = 0, down = 0;
+    return b.parts.filter((p) => p.cents).map((p) => {
+      const a = p.cents > 0 ? up : down, z = a + p.cents;
+      if (p.cents > 0) up = z; else down = z;
+      const top = y(Math.max(a, z)), tall = y(Math.min(a, z)) - top;
+      // A gap between two parts, unless there's no room for one.
+      return { ...p, top, tall: tall > 3 ? tall - 2 : Math.max(1, tall) };
+    });
+  };
+  return (
+    <div>
+      <div ref={ref} className="chart">
+        {w > 0 && !table && <svg width={w} height={h} role="group" aria-label="Change in net worth. Choose a bar to see what is behind it." onPointerLeave={() => setAt(null)}>
+          {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
+          {bars.map((b, i) => <g key={b.id} className="pickbar" role="button" tabIndex={0} aria-pressed={b.id === on} aria-label={`${b.title}: ${signed(b.net)}`} onClick={() => onPick(b.id)} onPointerEnter={() => setAt(b.id)} onFocus={() => setAt(b.id)} onBlur={() => setAt(null)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(b.id); } }}>
+            <rect x={L + slot * i} y={T} width={slot} height={h - T} rx="6" className={b.id === on ? 'on' : ''} />
+            {stack(b).map((p) => <rect key={p.label} x={mid(i) - bw / 2} y={p.top} width={bw} height={p.tall} rx="2" style={{ fill: p.color }} />)}
+            {b.parts.some((p) => p.cents) && <circle cx={mid(i)} cy={y(b.net)} r="4.5" fill="var(--text)" stroke="var(--surface)" strokeWidth="2" />}
+            {(bars.length - 1 - i) % every === 0 && <text x={mid(i)} y={h - 8} textAnchor="middle">{b.label}</text>}
+          </g>)}
+        </svg>}
+        {cur && !table && <div className="tip" style={{ left: Math.min(Math.max(mid(bars.indexOf(cur)), 100), w - 100) }}><span>{cur.title}</span><b>{signed(cur.net)}</b>{cur.parts.map((p) => <span key={p.label}><i style={{ background: p.color }} /> {p.label} {signed(p.cents)}</span>)}</div>}
+        {table && <div className="scroll"><table><thead><tr><th>Period</th>{[...keys.keys()].map((k) => <th key={k} className="n">{k}</th>)}<th className="n">Total</th></tr></thead><tbody>
+          {[...bars].reverse().map((b) => <tr key={b.id}><td><button className="link" onClick={() => onPick(b.id)}>{b.title}</button></td>{[...keys.keys()].map((k) => <td key={k} className="n">{signed(b.parts.find((p) => p.label === k)?.cents ?? 0)}</td>)}<td className="n"><b>{signed(b.net)}</b></td></tr>)}</tbody></table></div>}
+      </div>
+      {!table && <ul className="keys">{[...keys].map(([k, c]) => <li key={k}><i style={{ background: c, height: 10 }} />{k}</li>)}<li><i className="dot net" />All of it together</li></ul>}
+      <button className="link small" onClick={() => setTable(!table)}>{table ? 'Show chart' : 'Show as table'}</button>
     </div>
   );
 }

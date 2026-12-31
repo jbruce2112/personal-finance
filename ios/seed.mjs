@@ -18,7 +18,10 @@ const add = async (name, kind, value) => {
 };
 await add('Everyday checking', 'checking', (i) => 5200 + 900 * Math.sin(i));
 await add('Emergency savings', 'savings', (i) => 14000 + 260 * i);
-const brokerage = await add('Index brokerage', 'brokerage', (i) => 60000 + 1500 * i + 3500 * Math.sin(i / 2));
+// A few shares bought every month, at a price that goes up and down.
+const { id: brokerage } = await call('POST', '/accounts', { name: 'Index brokerage', kind: 'brokerage' });
+for (const [i, date] of months.entries()) await call('PUT', `/accounts/${brokerage}/positions`, { date, positions: [
+  { symbol: 'VTI', name: 'Total Stock Market ETF', quantity: 168 + 2 * i, price: 240 + 2.5 * i + 12 * Math.sin(i / 2) }, { symbol: 'ACME', name: 'Acme Corp', quantity: 120.5, price: 150 + 2.8 * i + 22 * Math.sin(i / 1.5) }, { symbol: '', name: 'Cash', quantity: 1830.44 }] });
 const retirement = await add('401(k)', 'retirement', (i) => 110000 + 2400 * i + 6000 * Math.sin(i / 2));
 await add('House', 'property', (i) => 410000 + 900 * i);
 const mortgage = await add('Home loan', 'mortgage', (i) => -(302000 - 650 * i));

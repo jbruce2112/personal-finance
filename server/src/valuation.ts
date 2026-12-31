@@ -4,11 +4,11 @@ import { amortizes, dueDays, payDown, type LoanTerms } from './loans.js';
 
 export interface Account { id: number; name: string; institution: string; kind: Kind; closed: number; area: string | null; loan: LoanTerms | null }
 export interface PositionRow { key: string; symbol: string; name: string; quantity: number; price: number | null; factor: number; cost_cents: number | null }
-interface Anchor { date: string; id: number; cents?: number; set?: PositionRow[] }
-interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[]; index: HousePoints | null }
+export interface Anchor { date: string; id: number; cents?: number; set?: PositionRow[] }
+export interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[]; index: HousePoints | null }
 
 /** Last index with date <= d, or -1. */
-function lastOn(a: { date: string }[], d: string): number {
+export function lastOn(a: { date: string }[], d: string): number {
   let lo = 0, hi = a.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].date <= d) lo = m + 1; else hi = m; }
   return lo - 1;
@@ -88,7 +88,8 @@ export class Valuer {
     const a = l.anchors.slice(0, lastOn(l.anchors, d) + 1).findLast((x) => x.set);
     return a ? this.listed(a, d) : null;
   }
-  private listed(a: Anchor, d: string): { date: string; rows: PositionRow[] } {
+  /** One list of holdings as it stands on `d`, even if a newer list or balance has replaced it by then. */
+  listed(a: Anchor, d: string): { date: string; rows: PositionRow[] } {
     const set = a.set!;
     return { date: a.date, rows: this.splits.size ? set.map((p) => {
       const r = this.grown(p.key, a.date, d);
@@ -97,7 +98,7 @@ export class Valuer {
   }
 
   /** An entered value, moved by the index since its day. An estimate, so to the dollar. */
-  private moved(l: Loaded, a: Anchor, d: string): number {
+  moved(l: Loaded, a: Anchor, d: string): number {
     const r = l.index ? levelOn(l.index, d) / levelOn(l.index, a.date) : 1;
     return r === 1 ? a.cents! : Math.round((a.cents! * r) / 100) * 100;
   }
@@ -129,6 +130,12 @@ export class Valuer {
     const first = anchors[0];
     if (first?.cents === undefined || !txns.length || txns[0].date > d) return null;
     return first.cents - sum(d, first.date);
+  }
+
+  /** The first day this account has a value. */
+  firstDay(l: Loaded): string | null {
+    const a = l.anchors[0], t = l.txns[0]?.date;
+    return !a ? null : a.cents !== undefined && t && t < a.date ? t : a.date;
   }
 
   /** When this account was last known for certain. */

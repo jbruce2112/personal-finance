@@ -81,6 +81,18 @@ The **Overview** says when accounts need an update. **Check in**, or **Update ba
 - A loan or mortgage can pay itself down. On the account's page, choose **Set up monthly payments** and enter the rate, the payment and its day of the month. From the latest balance you entered, each payment takes the month's interest out first and lowers the balance by the rest, until nothing is left. It's an estimate: enter the balance from a statement and the payments carry on from there. If you import the loan's transactions, those count up to the last one and the monthly payments take over after it. The current terms are used for the whole history between the balances you entered.
 - Debts are stored as negative numbers, so net worth is a plain sum.
 
+## Why net worth changed
+
+The **Overview** splits the latest month's change. **See every month** has twelve months or years at a time; choose a bar for the accounts and holdings behind it. The parts always add up to the whole change.
+
+- **Money added** is the change in your cash, plus holdings you bought less those you sold, at the price on the day the list changed. Reinvested dividends and employer money count here too, because a list of holdings doesn't say where shares came from.
+- **Debt paid off** is how much less you owe. The payment also left your cash, so paying a card from checking adds up to nothing.
+- **Market moves** are price changes of your holdings, and the house price index for a home that follows it.
+- **Can't tell** is a new total typed over an old one, for an investment account without a list of holdings, or for a home or vehicle. A gain and a deposit look the same there. List an account's holdings and later changes are split.
+- **Newly tracked accounts** are first balances. The chart leaves them out.
+
+A change counts on the day it was entered.
+
 ## Retirement
 
 **Retirement** works out what you need to retire, what you'll have, and the age the two meet. It needs your birth year. Everything is in today's money.
@@ -123,7 +135,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## iPhone app
 
-`ios` holds a native app for iOS 18 or later. It shows net worth, accounts, holdings, the cash plan and retirement, and can do the monthly check-in, add balances and update prices. Imports, retirement figures and account details stay in the web app.
+`ios` holds a native app for iOS 18 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can do the monthly check-in, add balances and update prices. Imports, retirement figures and account details stay in the web app.
 
 To install it you need a Mac with Xcode 26 or later:
 

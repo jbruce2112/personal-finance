@@ -28,6 +28,12 @@ struct OverviewView: View {
                     } }
                 }
                 Section { NetWorthCard(o: o, range: $range) }.listRowSeparator(.hidden)
+                if let why = o.why {
+                    Section("Why it changed in \(why.name)") {
+                        ForEach(why.parts) { PartRow(part: $0) }
+                        NavigationLink("See every month") { ChangesView() }
+                    }
+                }
                 if !o.goals.isEmpty {
                     Section("Goals") { ForEach(o.goals) { g in
                         VStack(alignment: .leading, spacing: 6) {

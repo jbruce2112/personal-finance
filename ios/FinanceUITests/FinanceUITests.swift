@@ -41,6 +41,16 @@ final class FinanceUITests: XCTestCase {
         picture("2b Checked in")
         app.navigationBars.buttons["Overview"].tap()
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 10))
+        let every = app.buttons["See every month"]
+        for _ in 0..<6 where !every.exists || every.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        every.tap()
+        XCTAssertTrue(text("All of it together").waitForExistence(timeout: 10))
+        sleep(1)
+        picture("2c Why it changed")
+        for _ in 0..<6 where !text("ACME").exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(text("ACME").exists)
+        picture("2d Why it changed, details")
+        app.navigationBars.buttons["Overview"].tap()
         app.swipeUp()
         picture("3 Accounts")
         let card = text("Travel card")
