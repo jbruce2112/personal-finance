@@ -22,7 +22,7 @@ export function CashPage() {
     try {
       let b;
       try { b = JSON.parse(await f.text()); } catch { /* said below */ }
-      if (!b?.cashPlan) throw new Error('That isn’t a cash plan file. Plans for later years go on the Plan page, and balances on the Import page.');
+      if (!b?.cashPlan) throw new Error('That isn’t a cash plan file. Balances go on the Import page.');
       if (data.settings.start) setFile(b.cashPlan); else await put(b.cashPlan, false);
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
   };

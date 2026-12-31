@@ -1,10 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { getSetting, setSetting, type Db } from './db.js';
-import { blankRetirement, getRates, savedPlans, savedRetirement, setRates, upgradeRetirement, yearlySpend, type Retirement } from './figures.js';
-import { body } from './http.js';
+import { getSetting, isInvestment, setSetting, type Db } from './db.js';
+import { blankRetirement, getRates, savedRetirement, setRates, upgradeRetirement, yearlySpend, type Retirement } from './figures.js';
+import { body, HttpError } from './http.js';
 import { today } from './import/values.js';
-import { num, obj, orNull, startOf } from './plans.js';
-import { project, type Row } from './projection.js';
+import { between, num, obj, orNull } from './plans.js';
 import { Valuer } from './valuation.js';
 
 export interface Facts { date: string; birthYear: number; investments: number; /** Investments outside retirement accounts and HSAs. */ open: number; mortgage: number }
@@ -13,7 +12,7 @@ export interface Facts { date: string; birthYear: number; investments: number; /
 export const LIMITS = { year: 2027, plan: 2550000, ira: 750000, hsaSelf: 450000, hsaFamily: 900000 };
 const RATES = [0.07, 0.1, 0.15], LAST_AGE = 100, OPENS = 59.5;
 
-/** How much of `year` is still ahead of `date`. On 31 December there is none, as in plans. */
+/** How much of `year` is still ahead of `date`. On 31 December there is none. */
 const yearsUntil = (date: string, year: number) => {
   const y = +date.slice(0, 4), part = (Date.UTC(y, 11, 31) - Date.parse(date)) / (Date.UTC(y, 11, 31) - Date.UTC(y - 1, 11, 31));
   return year - y + part;
@@ -42,11 +41,10 @@ const at = (p: Points, age: number) => (age <= p[0].age ? p[0] : p.find((x) => x
 const reach = (p: Points, goal: number) => p.find((x) => x.cents >= goal)?.age ?? null;
 const whole = <T extends Record<string, number>>(o: T) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)])) as T;
 
-export function retire(r: Retirement, f: Facts, rates: number[] = [], plan: { name: string; rows: Row[] } | null = null) {
+export function retire(r: Retirement, f: Facts, rates: number[] = []) {
   const n = needed(r, f), me = savings(r, f), now = me[0].age, target = Math.max(now, r.age), atTarget = at(me, r.age)!;
-  const line = plan && plan.rows.map((x) => ({ date: x.date, age: x.year - f.birthYear, cents: x.investments / (1 + r.inflation) ** (x.date === f.date ? 0 : yearsUntil(f.date, x.year)) }));
   const row = (p: Points) => { const cents = at(p, r.age); return { cents: cents === null ? null : Math.round(cents), reached: reach(p, n.goal) }; };
-  const goalAge = reach(me, n.goal), last = Math.min(LAST_AGE, Math.max(now + 10, target + 3, (goalAge ?? target) + 3, line?.at(-1)!.age ?? 0));
+  const goalAge = reach(me, n.goal), last = Math.min(LAST_AGE, Math.max(now + 10, target + 3, (goalAge ?? target) + 3));
   const bridgeYears = Math.max(0, OPENS - target);
   const p = r.pay, planPay = p.salary * p.plan, planBonus = p.salary * p.bonus * p.planBonus, income = p.salary * (1 + p.bonus), saved = planPay + planBonus + p.hsa + p.ira + p.other;
   return {
@@ -54,16 +52,33 @@ export function retire(r: Retirement, f: Facts, rates: number[] = [], plan: { na
     goalAge, progress: n.goal > 0 ? f.investments / n.goal : null,
     points: me.filter((x) => x.age <= last).map((x) => ({ ...x, cents: Math.round(x.cents) })),
     rates: [...new Set([...RATES, ...rates, r.growth])].sort((a, b) => b - a).map((growth) => ({ growth, ...row(savings(r, f, growth)) })),
-    plan: line && { name: plan.name, lastAge: line.at(-1)!.age, ...row(line), points: line.map((x) => ({ ...x, cents: Math.round(x.cents) })) },
     bridge: { years: bridgeYears, need: Math.round(bridgeYears * n.gross + n.costs + n.owed), have: Math.round(f.investments > 0 ? (atTarget * f.open) / f.investments : 0) },
     pay: { ...whole({ income, goal: income * p.goal, planPay, planBonus, plan: planPay + planBonus, saved }), share: income > 0 ? saved / income : null },
+  };
+}
+
+/** A projection as it was on `date`, up to the target age. `points` are in the money of their own dates, so real balances can be held against them. */
+interface Tracked { date: string; age: number; growth: number; saving: number; inflation: number; accounts: number; points: { date: string; cents: number }[] }
+export function trackable(r: Retirement, f: Facts): Tracked['points'] {
+  return savings(r, f).filter((x) => x.date === f.date || x.age <= r.age)
+    .map((x) => ({ date: x.date, cents: Math.round(x.cents * (1 + r.inflation) ** (x.date === f.date ? 0 : yearsUntil(f.date, +x.date.slice(0, 4)))) }));
+}
+const investmentAccounts = (v: Valuer, d: string) => v.accounts.filter((l) => isInvestment(l.account.kind) && v.value(l, d) !== null).length;
+/** How the real balances compare with a tracked projection. */
+export function pace({ points, accounts, ...t }: Tracked, v: Valuer, now: string) {
+  const ahead = points.findIndex((p) => p.date >= `${+now.slice(0, 4) + 1}${now.slice(4)}`);
+  return {
+    ...t, expected: between(points, now, 'cents'), newAccounts: Math.max(0, investmentAccounts(v, now) - accounts),
+    history: v.changeDates(t.date, now).map((d) => ({ date: d, cents: v.totals(d).investments, expected: between(points, d, 'cents') })),
+    /** The next year or so, for the chart. */
+    ahead: (ahead < 0 ? points : points.slice(0, ahead + 1)).filter((p) => p.date > now),
   };
 }
 
 /** The same answer under the names an iPhone app from before the single goal reads, so it keeps working until it's updated. */
 const forOldApps = (r: ReturnType<typeof retire>) => {
   const twice = <T extends { reached: number | null }>(x: T) => ({ ...x, basic: x.reached, full: x.reached });
-  return { ...r, need: { ...r.need, basic: r.need.goal, full: r.need.goal }, atFull: r.atTarget, surplusBasic: r.surplus, surplusFull: r.surplus, basicAge: r.goalAge, fullAge: r.goalAge, rates: r.rates.map(twice), plan: r.plan && twice(r.plan) };
+  return { ...r, need: { ...r.need, basic: r.need.goal, full: r.need.goal }, atFull: r.atTarget, surplusBasic: r.surplus, surplusFull: r.surplus, basicAge: r.goalAge, fullAge: r.goalAge, rates: r.rates.map(twice) };
 };
 
 const cents = num(0, 1e13), share = num(0, 0.95), name = { type: 'string', maxLength: 100 };
@@ -75,30 +90,42 @@ const schema = obj({
 /** Takes files saved before the single goal, too. */
 const upgraded = { preValidation: async (req: FastifyRequest) => { const b = req.body as { input?: unknown } | null; if (b?.input) b.input = upgradeRetirement(b.input); } };
 
+/** Today's balances, as far as retirement needs them. */
+function factsOf(v: Valuer, date: string) {
+  const sum = (...kinds: string[]) => v.accounts.filter((l) => kinds.includes(l.account.kind)).reduce((s, l) => s + (v.value(l, date) ?? 0), 0);
+  return { date, investments: v.totals(date).investments, open: sum('brokerage', 'crypto'), mortgage: Math.max(0, -sum('mortgage')) };
+}
+/** What the Retirement page says you need, for the overview. Null until something is entered there. */
+export function retirementGoal(db: Db, v: Valuer, date: string) {
+  const r = savedRetirement(db);
+  return r && yearlySpend(r) > 0 ? Math.round(needed(r, { ...factsOf(v, date), birthYear: 0 }).goal) : null;
+}
+
 export function retirementRoutes(app: FastifyInstance, db: Db) {
   const saved = () => savedRetirement(db);
-  /** `planId` picks the plan to compare with. Without one it is the plan being tracked, or else the first. */
-  const look = (r: Retirement, planId?: number) => {
-    const date = today(), v = new Valuer(db), start = startOf(v, date), birthYear = getSetting<number | null>(db, 'birthYear', null);
-    const sum = (...kinds: string[]) => start.accounts.filter((a) => kinds.includes(a.kind)).reduce((s, a) => s + a.cents, 0);
-    const plans = savedPlans(db);
-    const tracked = getSetting<{ scenarioId: number } | null>(db, 'track', null)?.scenarioId, pick = planId === 0 ? undefined : plans.find((p) => p.id === planId) ?? plans.find((p) => p.id === tracked) ?? plans[0];
-    const facts = { date, investments: v.totals(date).investments, open: sum('brokerage', 'crypto'), mortgage: Math.max(0, -sum('mortgage')) };
-    const own = saved();
-    return {
-      ...facts, birthYear, limits: LIMITS, plans: plans.map(({ id, name }) => ({ id, name })), planId: pick?.id ?? 0,
-      result: birthYear === null ? null : forOldApps(retire(r, { ...facts, birthYear }, own ? [own.growth] : [], pick ? { name: pick.name, rows: project(start, pick.plan) } : null)),
-    };
+  const look = (r: Retirement) => {
+    const date = today(), v = new Valuer(db), birthYear = getSetting<number | null>(db, 'birthYear', null), facts = factsOf(v, date), own = saved();
+    const track = getSetting<Tracked | null>(db, 'retirementTrack', null);
+    return { ...facts, birthYear, limits: LIMITS, track: track && pace(track, v, date), result: birthYear === null ? null : forOldApps(retire(r, { ...facts, birthYear }, own ? [own.growth] : [])) };
   };
-  const planId = { type: 'integer', minimum: 0 };
 
-  app.get('/api/retirement', { schema: { querystring: { type: 'object', properties: { planId } } } }, async (req) => {
+  app.get('/api/retirement', async () => {
     const own = saved(), input = own ?? { ...blankRetirement, ...getRates(db) };
     // `partialAge` is only for older iPhone apps.
-    return { input: { ...input, partialAge: input.age }, started: !!own, ...look(input, (req.query as { planId?: number }).planId) };
+    return { input: { ...input, partialAge: input.age }, started: !!own, ...look(input) };
   });
   /** Works out changed figures without saving them. */
-  app.post('/api/retirement/try', { ...body({ input: schema, planId }, ['input']), ...upgraded }, async (req) => { const b = req.body as any; return look(b.input, b.planId); });
+  app.post('/api/retirement/try', { ...body({ input: schema }, ['input']), ...upgraded }, async (req) => look((req.body as { input: Retirement }).input));
   app.put('/api/retirement', { ...body({ input: schema }, ['input']), ...upgraded }, async (req) => { const { input } = req.body as { input: Retirement }; setSetting(db, 'retirement', input); setRates(db, input); return { ok: true }; });
+  /** Keeps a copy of the projection as it is now, so later edits and balances can't move it. */
+  app.put('/api/retirement/track', body({ on: { type: 'boolean' } }, ['on']), async (req) => {
+    if (!(req.body as { on: boolean }).on) { setSetting(db, 'retirementTrack', null); return { ok: true }; }
+    const r = saved(), date = today(), v = new Valuer(db), birthYear = getSetting<number | null>(db, 'birthYear', null);
+    if (!r || birthYear === null) throw new HttpError(409, 'Save your retirement figures first.');
+    const points = trackable(r, { ...factsOf(v, date), birthYear });
+    if (points.length < 2) throw new HttpError(409, 'Your target age has arrived, so there is nothing ahead to track.');
+    setSetting(db, 'retirementTrack', { date, age: r.age, growth: r.growth, saving: r.saving, inflation: r.inflation, accounts: investmentAccounts(v, date), points } satisfies Tracked);
+    return { ok: true };
+  });
   app.get('/api/retirement/export', async (_req, reply) => reply.header('content-disposition', `attachment; filename="retirement-${today()}.json"`).send({ retirement: saved() ?? blankRetirement }));
 }

@@ -6,7 +6,6 @@ struct RetirementPage: Decodable {
     struct Need: Decodable { let annual: Int; let goal: Int }
     struct Point: Decodable, Identifiable { let date: String; let age: Int; let cents: Int; var id: String { date } }
     struct Rate: Decodable, Identifiable { let growth: Double; let cents: Int; let reached: Int?; var id: Double { growth } }
-    struct Plan: Decodable { let name: String; let lastAge: Int; let cents: Int?; let reached: Int?; let points: [Point] }
     struct Result: Decodable {
         let age: Int
         let target: Int
@@ -17,7 +16,6 @@ struct RetirementPage: Decodable {
         let progress: Double?
         let points: [Point]
         let rates: [Rate]
-        let plan: Plan?
 
         /// Nothing has been entered on the web page yet.
         var isEmpty: Bool { need.annual <= 0 }
@@ -35,9 +33,32 @@ struct RetirementPage: Decodable {
         }
     }
 
+    /// The projection as it was on `date`, in the dollars of each day, beside what really happened.
+    struct Track: Decodable {
+        struct Past: Decodable, Identifiable { let date: String; let cents: Int; let expected: Int?; var id: String { date } }
+        struct Next: Decodable, Identifiable { let date: String; let cents: Int; var id: String { date } }
+        let date: String
+        let age: Int
+        /// Missing once the projection has run out.
+        let expected: Int?
+        let newAccounts: Int
+        let history: [Past]
+        let ahead: [Next]
+
+        func verdict(now: Int) -> String {
+            guard let expected else { return "You’ve passed \(age), the age this projection ran to." }
+            let off = now - expected
+            return off == 0 ? "You’re right where you expected to be." : "You’re \(Money.whole(abs(off))) \(off < 0 ? "behind" : "ahead of") where you expected to be."
+        }
+    }
+
+    /// Today, on the server.
+    let date: String
     let birthYear: Int?
     let investments: Int
     let input: Input
+    /// Missing until tracking is started in the web app.
+    let track: Track?
     /// Missing until there's a birth year.
     let result: Result?
 
@@ -47,4 +68,4 @@ struct RetirementPage: Decodable {
 func rateLabel(_ x: Double) -> String { percent(x, digits: (x * 1000).rounded().truncatingRemainder(dividingBy: 10) == 0 ? 0 : 1) }
 
 /// The age a goal is reached, in words.
-func when(_ age: Int?, now: Int, last: Int = 100) -> String { age.map { $0 <= now ? "Now" : "Age \($0)" } ?? "Not by \(last)" }
+func when(_ age: Int?, now: Int) -> String { age.map { $0 <= now ? "Now" : "Age \($0)" } ?? "Not by 100" }

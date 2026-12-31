@@ -18,7 +18,7 @@ struct SettingsView: View {
                 Button("Sign out", role: .destructive) { leaving = true }
                     .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) { Button("Sign out and clear", role: .destructive) { Task { await session.signOut() } } } message: { Text("This also removes the figures saved on this phone. Nothing on your server changes.") }
             }
-            Section { LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–") } footer: { Text("Imports, plans and account details are in the web app.") }
+            Section { LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–") } footer: { Text("Imports, retirement figures and account details are in the web app.") }
         }
         .navigationTitle("Settings")
     }

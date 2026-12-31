@@ -40,14 +40,6 @@ final class CoreTests: XCTestCase {
             XCTAssertThrowsError(try serverURL(bad), bad)
         }
     }
-    func testGoalWords() {
-        let g = PlanPage.Goal(id: 1, name: "Retire", cents: 100_000_00, basis: .investments, year: 2040, inflate: 0)
-        XCTAssertEqual(GoalStatus(g, .init(id: 1, reached: "2038-12-31", done: false, margin: 500), endYear: 2046).label, "On track")
-        let late = GoalStatus(g, .init(id: 1, reached: "2042-12-31", done: false, margin: -5_000_00), endYear: 2046)
-        XCTAssertEqual(late.label, "Behind")
-        XCTAssertEqual(late.detail, "This plan gets there in 2042. It’s $5,000 short at the end of 2040.")
-        XCTAssertEqual(GoalStatus(.init(id: 1, name: "", cents: 1, basis: .net, year: nil, inflate: 0), .init(id: 1, reached: nil, done: false, margin: nil), endYear: 2046).detail, "This plan doesn’t get there by 2046.")
-    }
     func testCashPlan() throws {
         func row(_ kind: String, _ date: String, _ balance: Int, _ more: String = "") -> String { #"{"id":null,"kind":"\#(kind)","date":"\#(date)","name":"x","cents":-5,"balance":\#(balance),"saved":0,"loan":null,"side":0\#(more)}"# }
         func year(_ y: Int, _ rows: [String]) -> String { #"{"year":\#(y),"main":"Fund","side":null,"target":null,"start":1,"end":1,"saved":0,"loanStart":null,"loanEnd":null,"sideEnd":0,"low":{"date":"\#(y)-02-01","cents":3,"name":"x"},"ahead":null,"under":null,"rows":[\#(rows.joined(separator: ","))]}"# }
@@ -74,7 +66,7 @@ final class CoreTests: XCTestCase {
     }
     func testRetirementWords() throws {
         func page(goalAge: String, surplus: Int, spend: Int = 100) throws -> RetirementPage {
-            try Client.decode(Data(#"{"birthYear":1985,"investments":500000000,"input":{"growth":0.075},"result":{"age":40,"target":55,"need":{"annual":\#(spend),"goal":700000000},"atTarget":650000000,"surplus":\#(surplus),"goalAge":\#(goalAge),"progress":0.71,"points":[{"date":"2025-12-31","age":40,"cents":500000000},{"date":"2026-12-31","age":41,"cents":1100000000}],"rates":[],"plan":null}}"#.utf8))
+            try Client.decode(Data(#"{"date":"2025-12-31","birthYear":1985,"investments":500000000,"input":{"growth":0.075},"result":{"age":40,"target":55,"need":{"annual":\#(spend),"goal":700000000},"atTarget":650000000,"surplus":\#(surplus),"goalAge":\#(goalAge),"progress":0.71,"points":[{"date":"2025-12-31","age":40,"cents":500000000},{"date":"2026-12-31","age":41,"cents":1100000000}],"rates":[]}}"#.utf8))
         }
         let short = try page(goalAge: "58", surplus: -500_000_00), r = try XCTUnwrap(short.result)
         XCTAssertEqual(short.rate, "7.5%")
@@ -86,11 +78,19 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try page(goalAge: "40", surplus: 2_00).result?.verdict, "At 55 you’d have $6,500,000. That covers your goal, with $2 to spare.")
         XCTAssertTrue(try page(goalAge: "40", surplus: 0, spend: 0).result?.isEmpty == true)
         XCTAssertEqual(when(40, now: 40), "Now")
-        XCTAssertEqual(when(nil, now: 40, last: 61), "Not by 61")
+        XCTAssertEqual(when(nil, now: 40), "Not by 100")
+        XCTAssertNil(short.track)
+    }
+    func testPaceWords() throws {
+        func track(_ expected: String) throws -> RetirementPage.Track { try Client.decode(Data(#"{"date":"2025-12-31","age":62,"expected":\#(expected),"newAccounts":0,"history":[{"date":"2025-12-31","cents":500,"expected":500}],"ahead":[{"date":"2027-12-31","cents":900}]}"#.utf8)) }
+        XCTAssertEqual(try track("59000000").verdict(now: 57_000_000), "You’re $20,000 behind where you expected to be.")
+        XCTAssertEqual(try track("59000000").verdict(now: 59_500_000), "You’re $5,000 ahead of where you expected to be.")
+        XCTAssertEqual(try track("59000000").verdict(now: 59_000_000), "You’re right where you expected to be.")
+        XCTAssertEqual(try track("null").verdict(now: 1), "You’ve passed 62, the age this projection ran to.")
     }
     func testSavedCopies() {
         let s = Saved(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        XCTAssertNil(s.read("/plan"))
+        XCTAssertNil(s.read("/cash"))
         s.write("/overview?range=1y", Data("a".utf8)); s.write("/overview?range=5y", Data("b".utf8))
         XCTAssertEqual(s.read("/overview?range=1y")?.data, Data("a".utf8))
         s.clear()
@@ -102,7 +102,7 @@ final class CoreTests: XCTestCase {
         guard let address = ProcessInfo.processInfo.environment["FINANCE_SERVER"] else { throw XCTSkip("FINANCE_SERVER isn't set") }
         var c = Client(server: try serverURL(address))
         do { _ = try await c.signIn(password: "wrong"); XCTFail("signed in") } catch let p as Problem { XCTAssertEqual(p.message, "That password isn’t right.") }
-        do { _ = try await c.data("GET", "/plan"); XCTFail("not signed in") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
+        do { _ = try await c.data("GET", "/overview"); XCTFail("not signed in") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
         c.token = try await c.signIn(password: "made-up-password")
 
         let o: Overview = try await c.send("GET", "/overview?range=all")
@@ -128,16 +128,10 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(h.total, o.total(.investments))
         do { _ = try await c.data("POST", "/prices/refresh"); XCTFail("prices are off") } catch let p as Problem { XCTAssertEqual(p.message, "Turn on automatic prices first.") }
 
-        let p: PlanPage = try await c.send("GET", "/plan")
-        XCTAssertEqual(p.scenario(nil)?.name, "Steady saving")
-        XCTAssertEqual(p.scenarios.count, 2)
-        XCTAssertEqual(p.track?.planned?.net, p.now.net)
-        let last = try XCTUnwrap(p.scenarios[0].result.rows.last)
-        XCTAssertLessThan(last.value(.net, real: true), last.value(.net, real: false))
-
         let page: RetirementPage = try await c.send("GET", "/retirement")
         let r = try XCTUnwrap(page.result)
-        XCTAssertEqual(r.plan?.name, "Steady saving")
+        XCTAssertEqual(page.track?.expected, page.investments)
+        XCTAssertEqual(o.goals.first?.cents, r.need.goal)
         XCTAssertEqual(r.rates.count, 3)
         XCTAssertFalse(r.isEmpty)
 

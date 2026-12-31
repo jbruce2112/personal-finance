@@ -6,7 +6,6 @@ import { CashPage } from './pages/Cash';
 import { HoldingsPage } from './pages/Holdings';
 import { ImportPage } from './pages/Import';
 import { Overview } from './pages/Overview';
-import { PlanPage } from './pages/Plan';
 import { ProjectsPage } from './pages/Projects';
 import { RetirementPage } from './pages/Retirement';
 import { SettingsPage } from './pages/Settings';
@@ -39,12 +38,12 @@ function App() {
   if (err) return <main><Notice tone="bad">{err} <button className="link" onClick={load}>Try again</button></Notice></main>;
   if (!s) return null;
   if (!s.authed) return <SignIn setup={s.setup} done={load} />;
-  const nav = [['/', 'Overview'], ['/plan', 'Plan'], ['/retirement', 'Retirement'], ['/cash', 'Cash plan'], ['/projects', 'Projects'], ['/holdings', 'Holdings'], ['/import', 'Import'], ['/settings', 'Settings']];
+  const nav = [['/', 'Overview'], ['/retirement', 'Retirement'], ['/cash', 'Cash plan'], ['/projects', 'Projects'], ['/holdings', 'Holdings'], ['/import', 'Import'], ['/settings', 'Settings']];
   const acct = /^\/(account|holdings)\/(\d+)/.exec(path), at = acct?.[1] === 'holdings' ? '/holdings' : '/';
   return (
     <>
       <nav aria-label="Main">{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (acct && h === at) ? 'page' : undefined}>{l}</a>)}</nav>
-      <main>{acct ? <AccountPage key={acct[2]} id={+acct[2]} back={at} /> : path === '/plan' ? <PlanPage /> : path === '/retirement' ? <RetirementPage /> : path === '/cash' ? <CashPage /> : path === '/projects' ? <ProjectsPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
+      <main>{acct ? <AccountPage key={acct[2]} id={+acct[2]} back={at} /> : path === '/retirement' ? <RetirementPage /> : path === '/cash' ? <CashPage /> : path === '/projects' ? <ProjectsPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
     </>
   );
 }

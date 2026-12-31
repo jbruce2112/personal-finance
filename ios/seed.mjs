@@ -27,16 +27,10 @@ await call('PUT', `/accounts/${brokerage}/positions`, { positions: [{ symbol: 'V
 await call('PUT', `/accounts/${retirement}/positions`, { positions: [{ symbol: '', name: 'Target Date 2050 Trust', quantity: 6120.114, price: 32.75 }] });
 
 await call('PUT', '/settings', { birthYear: y - 40 });
-await call('POST', '/goals', { name: 'Retirement', cents: 180000000, basis: 'investments', year: y + 20, inflate: false });
-await call('POST', '/goals', { name: 'First million', cents: 100000000, basis: 'net', year: y + 3 });
-const { blank } = await call('GET', '/plan');
-const plan = (yearly, extra) => ({ ...blank, accounts: { [retirement]: { yearly }, [brokerage]: { yearly: 1200000 } }, ...extra });
-const { id } = await call('POST', '/plans', { name: 'Steady saving', plan: plan(2300000, { raise: 0.03 }) });
-await call('POST', '/plans', { name: 'Retire early', plan: plan(3100000, { saveUntil: y + 12, spending: { from: y + 13, yearly: 6000000, tax: 0.15 } }) });
-await call('PUT', '/plan/track', { scenarioId: id });
 
 const { input } = await call('GET', '/retirement');
 await call('PUT', '/retirement', { input: { ...input, spend: [{ name: 'House loan payment', cents: 180000, loan: true }, { name: 'Property tax and insurance', cents: 60000 }, { name: 'Everyday spending', cents: 350000 }], costs: [{ name: 'Kids', cents: 20000000 }], saving: 3500000, age: 62 } });
+await call('PUT', '/retirement/track', { on: true });
 
 const start = `${y}-01-01`, event = (date, kind, o) => call('POST', '/cash/events', { date, kind, ...o });
 await call('PUT', '/cash/settings', { start: { date: start, cents: 1200000 }, cushion: 400000, loan: { name: 'Boat loan', cents: 900000, date: start, rate: 0.07, payment: 45000, paymentName: 'Boat payment', next: `${y}-02-01`, number: 1 }, years: { [y + 1]: { main: 'House fund', side: null, target: { name: 'New kitchen', cents: 3000000 } } } });

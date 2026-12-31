@@ -3,8 +3,8 @@ import { buildApp } from '../src/app.js';
 import { openDb, setSetting, type Db } from '../src/db.js';
 import { today } from '../src/import/values.js';
 import { blankRetirement, upgradeRetirement, type Retirement } from '../src/figures.js';
-import { defaultPlan, project } from '../src/projection.js';
-import { needed, retire, savings, type Facts } from '../src/retirement.js';
+import { defaultPlan } from '../src/projection.js';
+import { needed, retire, savings, trackable, type Facts } from '../src/retirement.js';
 
 const facts = (f: Partial<Facts> = {}): Facts => ({ date: '2025-12-31', birthYear: 1985, investments: 10_000_00, open: 6_000_00, mortgage: 0, ...f });
 const own = (r: Partial<Retirement>): Retirement => ({ ...blankRetirement, tax: 0.2, withdrawal: 0.05, inflation: 0, growth: 0, age: 45, ...r });
@@ -51,14 +51,11 @@ describe('retirement', () => {
   it('copes with a target age that has passed', () => {
     expect(retire(own({ age: 35, saving: 1_000_00 }), facts())).toMatchObject({ target: 40, atTarget: 10_000_00 });
   });
-  it('puts a plan in the same money', () => {
-    const rows = project({ date: '2025-12-31', accounts: [{ id: 1, kind: 'brokerage', cents: 10_000_00, holdings: [] }] }, { ...defaultPlan(2025), endYear: 2027, inflation: 0, accounts: { 1: { growth: 0.1 } } });
-    const r = retire(own({ inflation: 0.1, spend: [line(33_00)] }), facts(), [], { name: 'Mine', rows });
-    expect(r.plan).toMatchObject({ lastAge: 42, cents: null, reached: 40, points: [{ cents: 10_000_00 }, { cents: 10_000_00 }, { cents: 10_000_00 }] });
-  });
-  it('gives a plan’s balance in whole cents', () => {
-    const rows = project({ date: '2025-12-31', accounts: [{ id: 1, kind: 'brokerage', cents: 10_000_01, holdings: [] }] }, { ...defaultPlan(2025), endYear: 2032, inflation: 0, accounts: { 1: { growth: 0.07 } } });
-    expect(Number.isInteger(retire(own({ inflation: 0.03 }), facts(), [], { name: 'Mine', rows }).plan!.cents)).toBe(true);
+  it('tracks a projection in the money of each date, up to the target age', () => {
+    const p = trackable(own({ growth: 0.21, inflation: 0.1, saving: 1_000_00, age: 42 }), facts());
+    // $12,000 and $14,200 in today's money, with one and two years of 10% inflation.
+    expect(p).toEqual([{ date: '2025-12-31', cents: 10_000_00 }, { date: '2026-12-31', cents: 13_200_00 }, { date: '2027-12-31', cents: 17_182_00 }]);
+    expect(trackable(own({ age: 40 }), facts())).toHaveLength(1);
   });
   it('checks the years before 59½ against money outside retirement accounts', () => {
     const r = retire(own({ spend: [line(80_00)], costs: [line(100_00)] }), facts());
@@ -88,7 +85,7 @@ describe('the retirement page', () => {
   it('needs a birth year, then reads investments and the mortgage from the balances', async () => {
     expect((await call('GET', '/api/retirement')).body).toMatchObject({ birthYear: null, result: null, started: false, input: blankRetirement });
     await call('PUT', '/api/settings', { birthYear: y - 40 });
-    expect((await call('GET', '/api/retirement')).body).toMatchObject({ investments: 8_000_00, open: 5_000_00, mortgage: 70_000_00, result: { age: 40, plan: null } });
+    expect((await call('GET', '/api/retirement')).body).toMatchObject({ investments: 8_000_00, open: 5_000_00, mortgage: 70_000_00, track: null, result: { age: 40 } });
   });
   it('tries changes without keeping them, and keeps them when saved', async () => {
     await call('PUT', '/api/settings', { birthYear: y - 40 });
@@ -111,7 +108,7 @@ describe('the retirement page', () => {
     expect((await call('GET', '/api/retirement')).body.input).toMatchObject({ age: 62, costs: [{}, {}, { name: 'Kids', cents: 50_000_00 }] });
     // What an iPhone app that hasn't been updated reads.
     const { input, result: r } = (await call('GET', '/api/retirement')).body;
-    expect([input.partialAge, r.need.basic, r.need.full, r.surplusBasic, r.atFull, r.basicAge, r.fullAge, r.rates[0].full, 'plan' in r]).toEqual([62, r.need.goal, r.need.goal, r.surplus, r.atTarget, r.goalAge, r.goalAge, r.rates[0].reached, true]);
+    expect([input.partialAge, r.need.basic, r.need.full, r.surplusBasic, r.atFull, r.basicAge, r.fullAge, r.rates[0].full]).toEqual([62, r.need.goal, r.need.goal, r.surplus, r.atTarget, r.goalAge, r.goalAge, r.rates[0].reached]);
   });
   it('shares inflation and the withdrawal rate with every plan', async () => {
     const plans = async () => (await call('GET', '/api/plan')).body;
@@ -139,16 +136,43 @@ describe('the retirement page', () => {
     await call('PUT', '/api/settings', { birthYear: null });
     expect(await now()).toEqual({ from: y + 11, yearly: 1_800_00, tax: 0.2 });
   });
-  it('compares with the tracked plan unless another is picked', async () => {
+  it('says how real balances compare with the tracked projection', async () => {
+    const track = async () => (await call('GET', '/api/retirement')).body.track, put = (on: boolean) => call('PUT', '/api/retirement/track', { on });
+    expect((await put(true)).code).toBe(409);
     await call('PUT', '/api/settings', { birthYear: y - 40 });
-    const ids = [];
-    for (const name of ['One', 'Two']) ids.push((await call('POST', '/api/plans', { name, plan: defaultPlan(y) })).body.id);
-    const name = async (q = '') => (await call('GET', `/api/retirement${q}`)).body.result.plan?.name;
-    expect(await name()).toBe('One');
-    await call('PUT', '/api/plan/track', { scenarioId: ids[1] });
-    expect(await name()).toBe('Two');
-    expect(await name(`?planId=${ids[0]}`)).toBe('One');
-    expect(await name('?planId=0')).toBeUndefined();
-    expect(await name('?planId=999')).toBe('Two');
+    const input = { ...blankRetirement, age: 60, saving: 1_000_00, growth: 0.1, inflation: 0 };
+    await call('PUT', '/api/retirement', { input });
+    expect((await put(true)).code).toBe(200);
+    const before = await track();
+    expect(before).toMatchObject({ date: today(), age: 60, growth: 0.1, expected: 8_000_00, newAccounts: 0, history: [{ cents: 8_000_00, expected: 8_000_00 }] });
+    // Neither new figures nor a new balance move what was expected. A new bank account isn't an investment.
+    await call('PUT', '/api/retirement', { input: { ...input, growth: 0.5 } });
+    await call('POST', '/api/accounts/1/balances', { cents: 4_000_00 });
+    await call('POST', '/api/accounts', { name: 'Second bank', kind: 'savings', cents: 5 });
+    expect(await track()).toEqual({ ...before, history: [{ date: today(), cents: 7_000_00, expected: 8_000_00 }] });
+    await call('POST', '/api/accounts', { name: 'IRA', kind: 'retirement', cents: 100 });
+    expect((await track()).newAccounts).toBe(1);
+
+    // As if tracking had begun two years ago, on the way from $6,000 to $10,000 a year from now.
+    const on = (years: number) => `${y + years}${today().slice(4).replace('02-29', '02-28')}`, points = [{ date: on(-2), cents: 6_000_00 }, { date: on(-1), cents: 7_000_00 }, { date: on(1), cents: 10_000_00 }, { date: on(2), cents: 12_000_00 }];
+    await call('POST', '/api/accounts/2/balances', { cents: 2_000_00, date: on(-2) });
+    setSetting(db, 'retirementTrack', { date: on(-2), age: 60, growth: 0.1, saving: 0, inflation: 0, accounts: 3, points });
+    const later = await track();
+    expect(Math.abs(later.expected - 8_500_00)).toBeLessThan(5_00);
+    expect(later.ahead).toEqual([points[2]]);
+    expect(later.history[0]).toMatchObject({ date: on(-2), cents: 2_000_00, expected: 6_000_00 });
+    // The projection has run out.
+    setSetting(db, 'retirementTrack', { date: on(-2), age: 60, growth: 0.1, saving: 0, inflation: 0, accounts: 3, points: points.slice(0, 2) });
+    expect(await track()).toMatchObject({ expected: null, ahead: [] });
+    await put(false);
+    expect(await track()).toBeNull();
+  });
+  it('gives the overview its goal, and leaves goals from the old Plan page alone', async () => {
+    const goals = async () => (await call('GET', '/api/overview')).body.goals;
+    await call('POST', '/api/goals', { name: 'Old', cents: 100000, basis: 'net' });
+    expect(await goals()).toEqual([]);
+    await call('PUT', '/api/retirement', { input: { ...blankRetirement, tax: 0.2, withdrawal: 0.05, spend: [line(1000_00)] } });
+    expect(await goals()).toEqual([{ id: 0, name: 'Retirement', cents: 300_000_00, basis: 'investments', year: null, current: 8_000_00 }]);
+    expect((await call('GET', '/api/plan')).body.goals).toMatchObject([{ name: 'Old' }]);
   });
 });

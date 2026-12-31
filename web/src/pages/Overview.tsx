@@ -32,10 +32,10 @@ export function Overview() {
       </Card>
       <div className="cols">
         <Card title="What you own"><SplitBar parts={GROUPS.filter((g) => g.id !== 'debt').map((g) => ({ label: g.label, color: g.color, cents: o.byGroup[g.id] }))} /></Card>
-        <Card title={o.goals.length > 1 ? 'Goals' : 'Goal'} action={<a href="#/plan">{o.goals.length ? 'See the plan' : 'Set a goal'}</a>}>
+        <Card title="Goal" action={<a href="#/retirement">{o.goals.length ? 'See retirement' : 'Set a goal'}</a>}>
           {o.goals.map((g: any) => <div key={g.id} className="goal"><p className="goal-head"><b>{g.name}</b><b>{pct(g.current / g.cents)}</b></p><Meter value={g.current / g.cents} label={`Progress to ${g.name}`} />
             <p className="muted small">{money(g.current)} of {money(g.cents)} in {g.basis === 'net' ? 'net worth' : 'investments'}. {g.current >= g.cents ? 'You’ve reached it.' : `${money(g.cents - g.current)} to go.`}</p></div>)}
-          {!o.goals.length && <p className="muted">Pick a target for your net worth or investments to track progress here.</p>}
+          {!o.goals.length && <p className="muted">Fill in the Retirement page to see how close you are to retiring.</p>}
         </Card>
       </div>
       <section className="accounts">

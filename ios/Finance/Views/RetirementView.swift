@@ -27,9 +27,10 @@ struct RetirementView: View {
                     AmountRow(amount: Money.whole(r.atTarget)) { Text("Savings at \(String(r.target))").fontWeight(.semibold) }
                 }
 
+                if let t = d.track { pace(t, d) }
+
                 Section("Your goal at other returns") {
                     ForEach(r.rates.filter { $0.growth != d.input.growth }) { x in AmountRow(amount: when(x.reached, now: r.age)) { Text("\(rateLabel(x.growth)) a year") } }
-                    if let p = r.plan { AmountRow(amount: when(p.reached, now: r.age, last: p.lastAge)) { Text(p.name) } }
                 }
                 Section { web("Change your figures in the web app") }
             } else {
@@ -42,8 +43,57 @@ struct RetirementView: View {
         .navigationTitle("Retirement")
     }
 
+    @ViewBuilder private func pace(_ t: RetirementPage.Track, _ d: RetirementPage) -> some View {
+        Section {
+            if t.date == d.date {
+                Text("Tracking started today. Check back after your next balance update.").foregroundStyle(.secondary)
+            } else {
+                let behind = d.investments < t.expected ?? 0
+                Label { Text(t.verdict(now: d.investments)) } icon: { if t.expected != nil { Image(systemName: behind ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(behind ? Color.down : Color.up) } }
+                if let e = t.expected {
+                    AmountRow(amount: Money.whole(e)) { Text("Expected by now") }
+                    PaceChart(t: t)
+                }
+            }
+        } header: { Text("Are you on pace?") } footer: {
+            Text("Compared with your projection from \(Day.label(t.date)), in actual dollars, so it includes inflation.\(t.newAccounts > 0 ? " Investment accounts added since then change the comparison." : "")")
+        }
+        .listRowSeparator(.hidden)
+    }
+
     @ViewBuilder private func web(_ title: String) -> some View {
         if let server = session.client?.server, let url = URL(string: "/#/retirement", relativeTo: server) { Link(title, destination: url.absoluteURL) }
+    }
+}
+
+private struct PaceChart: View {
+    let t: RetirementPage.Track
+
+    private struct Point: Identifiable { let date: Date; let value: Double; var id: Date { date } }
+    private struct Line: Identifiable { let id: String; let color: Color; let points: [Point] }
+
+    private func point(_ day: String, _ cents: Int?) -> Point? {
+        guard let date = Day.date(day), let cents else { return nil }
+        return Point(date: date, value: cents.dollars)
+    }
+    private var lines: [Line] {
+        let expected = t.history.compactMap { point($0.date, $0.expected) } + t.ahead.compactMap { point($0.date, $0.cents) }
+        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .c1, points: t.history.compactMap { point($0.date, $0.cents) })]
+    }
+
+    var body: some View {
+        let lines = lines
+        Chart {
+            ForEach(lines) { l in ForEach(l.points) { p in
+                LineMark(x: .value("Date", p.date), y: .value("Amount", p.value), series: .value("Line", l.id)).foregroundStyle(l.color).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            } }
+        }
+        .moneyAxis()
+        .frame(height: 200)
+        .accessibilityLabel("Your investments since \(Day.label(t.date)), beside what you expected")
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(lines) { l in HStack { Capsule().fill(l.color).frame(width: 18, height: 3); Text(l.id) } }
+        }.font(.footnote)
     }
 }
 
@@ -51,27 +101,18 @@ private struct RetirementChart: View {
     let r: RetirementPage.Result
     let rate: String
 
-    private struct Line: Identifiable { let id: String; let label: String; let color: Color; let points: [RetirementPage.Point] }
-    private var lines: [Line] {
-        [Line(id: "mine", label: "At \(rate) a year", color: .c1, points: r.shown)] + (r.plan.map { [Line(id: "plan", label: $0.name, color: .c2, points: $0.points)] } ?? [])
-    }
-
     var body: some View {
-        let lines = lines
         Chart {
             RuleMark(y: .value("Goal", r.need.goal.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
                 .annotation(position: .top, alignment: .leading, spacing: 2) { Text("Goal").font(.caption2).foregroundStyle(.secondary) }
-            ForEach(lines) { l in ForEach(l.points) { p in
-                LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars), series: .value("Line", l.id)).foregroundStyle(l.color).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            } }
+            ForEach(r.shown) { p in
+                LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(Color.c1).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
         }
-        .chartXScale(domain: r.age...max(r.age + 1, lines.flatMap(\.points).map(\.age).max() ?? r.age))
+        .chartXScale(domain: r.age...max(r.age + 1, r.shown.last?.age ?? r.age))
         .chartXAxisLabel("Age")
         .moneyAxis()
         .frame(height: 230)
         .accessibilityLabel("Savings by age at \(rate) a year. \(r.headline) for the goal of \(Money.whole(r.need.goal)).")
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(lines) { l in HStack { Capsule().fill(l.color).frame(width: 18, height: 3); Text(l.label) } }
-        }.font(.footnote)
     }
 }

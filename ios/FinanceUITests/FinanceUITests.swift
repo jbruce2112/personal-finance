@@ -43,19 +43,15 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(text("$432.10").waitForExistence(timeout: 10))
         picture("5 Account")
 
-        app.tabBars.buttons["Plan"].tap()
-        XCTAssertTrue(text("Steady saving").waitForExistence(timeout: 10))
-        sleep(1)
-        picture("6 Plan")
-        app.swipeUp()
-        picture("7 Goals")
         app.tabBars.buttons["Retirement"].tap()
         XCTAssertTrue(text("your goal").waitForExistence(timeout: 10))
         sleep(1)
-        picture("7r Retirement")
+        picture("6 Retirement")
+        for _ in 0..<4 where !text("Tracking started today").exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(text("Tracking started today").exists)
         for _ in 0..<4 where !text("Your goal at other returns").exists { app.swipeUp() }
         XCTAssertTrue(text("15% a year").exists)
-        picture("7s Retirement figures")
+        picture("7 Retirement figures")
         app.tabBars.buttons["Cash"].tap()
         XCTAssertTrue(text("Lowest point").waitForExistence(timeout: 10))
         sleep(1)

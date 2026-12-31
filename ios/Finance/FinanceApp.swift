@@ -20,12 +20,11 @@ struct FinanceApp: App {
     }
 }
 
-/// The phone fits five tabs. A sixth would fold the last two into a More list, so Settings opens from Overview instead.
+/// The phone fits five tabs. Settings opens from Overview, which leaves one free.
 struct MainView: View {
     var body: some View {
         TabView {
             NavigationStack { OverviewView() }.tabItem { Label("Overview", systemImage: "chart.line.uptrend.xyaxis") }
-            NavigationStack { PlanView() }.tabItem { Label("Plan", systemImage: "flag.checkered") }
             NavigationStack { RetirementView() }.tabItem { Label("Retirement", systemImage: "beach.umbrella") }
             NavigationStack { CashView() }.tabItem { Label("Cash", systemImage: "calendar") }
             NavigationStack { HoldingsView() }.tabItem { Label("Holdings", systemImage: "chart.pie") }

@@ -7,6 +7,8 @@ import { DEFAULT_GROWTH, defaultPlan, runPlan, type Goal, type Plan, type Start 
 import { allProjects } from './projects.js';
 import { Valuer } from './valuation.js';
 
+// The web app no longer has a Plan page. Saved plans and goals are kept, older iPhone apps still read them here, and Settings can export the plans.
+
 interface Tracked { scenarioId: number; name: string; date: string; accounts: number; points: { date: string; net: number; investments: number }[] }
 
 // ---- What a plan may contain ----
@@ -144,11 +146,16 @@ export function planRoutes(app: FastifyInstance, db: Db) {
   app.delete('/api/goals/:id', async (req) => { db.prepare('DELETE FROM goals WHERE id = ?').run(need('goals', (req.params as any).id).id); return { ok: true }; });
 }
 
-/** Where a tracked plan said things would be on a date, read off the line between its two nearest points. */
-export function plannedOn(points: Tracked['points'], d: string) {
+/** What a figure was meant to be on a date, read off the line between the two nearest points. */
+export function between<K extends string>(points: ({ date: string } & Record<K, number>)[], d: string, key: K): number | null {
   const i = points.findIndex((p) => p.date >= d);
   if (i < 0) return null;
-  if (i === 0 || points[i].date === d) return { net: points[i].net, investments: points[i].investments };
-  const a = points[i - 1], b = points[i], f = (Date.parse(d) - Date.parse(a.date)) / (Date.parse(b.date) - Date.parse(a.date));
-  return { net: Math.round(a.net + (b.net - a.net) * f), investments: Math.round(a.investments + (b.investments - a.investments) * f) };
+  const b = points[i], a = points[i - 1];
+  if (!a || b.date === d) return b[key];
+  return Math.round(a[key] + ((b[key] - a[key]) * (Date.parse(d) - Date.parse(a.date))) / (Date.parse(b.date) - Date.parse(a.date)));
+}
+/** Where a tracked plan said things would be on a date. */
+export function plannedOn(points: Tracked['points'], d: string) {
+  const net = between(points, d, 'net');
+  return net === null ? null : { net, investments: between(points, d, 'investments')! };
 }

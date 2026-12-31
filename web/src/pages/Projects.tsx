@@ -25,8 +25,8 @@ export function ProjectsPage() {
   const add = <button className="primary" onClick={() => setOpen({})}>Add project</button>;
   return (
     <>
-      {data.projects.length ? <Card title="Projects" action={add}><p className="muted">What each project costs, line by line. To plan for one, choose it as an event or savings target in the <a href="#/cash">cash plan</a>, or as a one-time amount in a <a href="#/plan">plan</a>. They use the total from here.</p></Card>
-        : <Card className="empty"><h1>Break a project into its costs</h1><p className="muted">List what goes into a project, such as a new deck. Its total can then be a savings target or a cost in your plans.</p><div className="row">{add}</div></Card>}
+      {data.projects.length ? <Card title="Projects" action={add}><p className="muted">What each project costs, line by line. To plan for one, choose it as an event or savings target in the <a href="#/cash">cash plan</a>. It uses the total from here.</p></Card>
+        : <Card className="empty"><h1>Break a project into its costs</h1><p className="muted">List what goes into a project, such as a new deck. Its total can then be a savings target or a cost in your cash plan.</p><div className="row">{add}</div></Card>}
       {sorted.map((p: any) => <Project key={p.id} p={p} edit={() => setOpen({ project: p })} />)}
       {open && <ProjectDialog project={open.project} close={() => setOpen(null)} saved={() => { setOpen(null); reload(); }} />}
     </>
@@ -35,14 +35,14 @@ export function ProjectsPage() {
 
 function Project({ p, edit }: { p: any; edit: () => void }) {
   const count = p.items.filter((i: any) => i.done).length, paid = p.items.reduce((s: number, i: any) => s + (i.done ? i.cents : 0), 0);
-  const uses = [p.date && `In the cash plan on ${day(p.date)}`, p.savingIn.length > 0 && `Savings target in the cash plan for ${p.savingIn.join(' and ')}`, ...p.plans.map((x: any) => `In the plan “${x.name}” for ${x.year}`)].filter(Boolean);
+  const uses = [p.date && `In the cash plan on ${day(p.date)}`, p.savingIn.length > 0 && `Savings target in the cash plan for ${p.savingIn.join(' and ')}`].filter(Boolean);
   return (
     <Card title={p.name} action={<button aria-label={`Edit ${p.name}`} onClick={edit}>Edit</button>}>
       <p className="big">{money(p.cents)}{p.done && <span className="tag done">✓ Done</span>}</p>
       {p.items.length > 0 && <>
         {count > 0 && !p.done && <><Meter value={p.cents > 0 ? paid / p.cents : 0} label={`Done so far on ${p.name}`} /><p className="small muted">{count} of {p.items.length} done. {money(p.cents - paid)} still to go.</p></>}
         <div className="scroll"><table><thead><tr><th>What</th><th className="n">Cost</th></tr></thead><tbody>{p.items.map((i: any, k: number) => <tr key={k}><td>{i.done && !p.done && <span className="up">✓ <span className="sr">Done: </span></span>}{i.name}</td><td className="n">{money(i.cents)}</td></tr>)}</tbody></table></div></>}
-      {uses.length > 0 ? <ul className="uses small muted">{uses.map((u) => <li key={u}>{u}</li>)}</ul> : !p.done && <p className="small muted">Not in a plan yet.</p>}
+      {uses.length > 0 ? <ul className="uses small muted">{uses.map((u) => <li key={u}>{u}</li>)}</ul> : !p.done && <p className="small muted">Not in the cash plan yet.</p>}
     </Card>
   );
 }

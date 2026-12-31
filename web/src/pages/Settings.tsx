@@ -13,10 +13,11 @@ function Inner({ s, reload }: any) {
   return (
     <>
       <Card title="Birth year"><Form submit="Save" onSubmit={async () => { await api('/settings', 'PUT', { birthYear: born ? Number(born) : null }); setSaved(true); }}>
-        <Field label="Year you were born" hint="Optional. Shows your age next to each year of a plan."><input type="number" min={1900} max={new Date().getFullYear()} value={born} onChange={(e) => { setBorn(e.target.value); setSaved(false); }} /></Field>{saved && <Notice tone="good">Saved.</Notice>}</Form></Card>
+        <Field label="Year you were born" hint="Optional. The Retirement page works in ages, so it needs this."><input type="number" min={1900} max={new Date().getFullYear()} value={born} onChange={(e) => { setBorn(e.target.value); setSaved(false); }} /></Field>{saved && <Notice tone="good">Saved.</Notice>}</Form></Card>
       <Card title="Automatic prices"><label className="check"><input type="checkbox" checked={s.quotes} onChange={(e) => quotes(e.target.checked)} /> Look up prices every 6 hours</label>
         <p className="muted">This sends the ticker symbols you hold, and nothing else, to Yahoo Finance. Quantities, balances and account names stay on your server. It’s an unofficial source that can stop working; the last known prices are kept if it does.</p>{err && <Notice tone="bad">{err}</Notice>}</Card>
       <Backups />
+      {s.plans > 0 && <Card title="Old plans"><p>The Plan page is gone, but your {s.plans === 1 ? 'saved plan is' : `${s.plans} saved plans are`} still in the database.</p><a className="button" href="/api/plans/export" download>Save them to a file</a></Card>}
       <Card title="Session"><button onClick={async () => { await api('/logout', 'POST', {}); location.hash = '/'; dispatchEvent(new Event('signed-out')); }}>Sign out</button></Card>
     </>
   );
