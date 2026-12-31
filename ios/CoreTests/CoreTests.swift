@@ -72,6 +72,23 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(withLoan.lowestRow, 1)
         XCTAssertEqual(y[0].planned(on: "2030-01-20", loan: false), 9)
     }
+    func testRetirementWords() throws {
+        func page(basicAge: String, fullAge: String, surplusBasic: Int, surplusFull: Int, spend: Int = 100) throws -> RetirementPage {
+            try Client.decode(Data(#"{"birthYear":1985,"investments":500000000,"input":{"growth":0.075,"partialAge":50},"result":{"age":40,"target":55,"need":{"annual":\#(spend),"basic":600000000,"full":700000000},"atFull":650000000,"surplusBasic":\#(surplusBasic),"surplusFull":\#(surplusFull),"basicAge":\#(basicAge),"fullAge":\#(fullAge),"progress":0.71,"points":[{"date":"2025-12-31","age":40,"cents":500000000},{"date":"2026-12-31","age":41,"cents":1100000000}],"rates":[],"plan":null}}"#.utf8))
+        }
+        let short = try page(basicAge: "52", fullAge: "58", surplusBasic: 100_00, surplusFull: -500_000_00), r = try XCTUnwrap(short.result)
+        XCTAssertEqual(short.rate, "7.5%")
+        XCTAssertEqual(r.headline, "At age 58")
+        XCTAssertEqual(r.verdict(partialAge: 50), "At 55 you’d have $6,500,000. That covers the basic goal, but is $500,000 short of the full one.")
+        XCTAssertFalse(r.good)
+        XCTAssertEqual(r.shown.count, 2)
+        XCTAssertEqual(try page(basicAge: "40", fullAge: "null", surplusBasic: 1, surplusFull: 1).result?.headline, "Not by age 100")
+        XCTAssertEqual(try page(basicAge: "40", fullAge: "40", surplusBasic: 1, surplusFull: 2_00).result?.verdict(partialAge: 50), "At 55 you’d have $6,500,000. That covers both goals, with $2 to spare.")
+        XCTAssertEqual(try page(basicAge: "70", fullAge: "80", surplusBasic: -9_00, surplusFull: -9_00).result?.verdict(partialAge: 50), "At 50, when partial retirement starts, you’d be $9 short of the basic goal.")
+        XCTAssertTrue(try page(basicAge: "40", fullAge: "40", surplusBasic: 0, surplusFull: 0, spend: 0).result?.isEmpty == true)
+        XCTAssertEqual(when(40, now: 40), "Now")
+        XCTAssertEqual(when(nil, now: 40, last: 61), "Not by 61")
+    }
     func testSavedCopies() {
         let s = Saved(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         XCTAssertNil(s.read("/plan"))
@@ -118,6 +135,12 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(p.track?.planned?.net, p.now.net)
         let last = try XCTUnwrap(p.scenarios[0].result.rows.last)
         XCTAssertLessThan(last.value(.net, real: true), last.value(.net, real: false))
+
+        let page: RetirementPage = try await c.send("GET", "/retirement")
+        let r = try XCTUnwrap(page.result)
+        XCTAssertEqual(r.plan?.name, "Steady saving")
+        XCTAssertEqual(r.rates.count, 3)
+        XCTAssertFalse(r.isEmpty)
 
         var cash: CashPage = try await c.send("GET", "/cash")
         XCTAssertEqual(cash.years.count, 2)

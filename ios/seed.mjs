@@ -35,6 +35,9 @@ const { id } = await call('POST', '/plans', { name: 'Steady saving', plan: plan(
 await call('POST', '/plans', { name: 'Retire early', plan: plan(3100000, { saveUntil: y + 12, spending: { from: y + 13, yearly: 6000000, tax: 0.15 } }) });
 await call('PUT', '/plan/track', { scenarioId: id });
 
+const { input } = await call('GET', '/retirement');
+await call('PUT', '/retirement', { input: { ...input, loanPayment: 180000, housing: 60000, spend: 350000, kids: 20000000, saving: 3500000, partialAge: 60, fullAge: 62 } });
+
 const start = `${y}-01-01`, event = (date, kind, o) => call('POST', '/cash/events', { date, kind, ...o });
 await call('PUT', '/cash/settings', { start: { date: start, cents: 1200000 }, cushion: 400000, loan: { name: 'Boat loan', cents: 900000, date: start, rate: 0.07, payment: 45000, paymentName: 'Boat payment', next: `${y}-02-01`, number: 1 }, years: { [y + 1]: { main: 'House fund', side: null, target: { name: 'New kitchen', cents: 3000000 } } } });
 await call('PUT', '/cash/price', { symbol: 'ACME', price: 251.2 });

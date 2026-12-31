@@ -25,9 +25,20 @@ struct MainView: View {
         TabView {
             NavigationStack { OverviewView() }.tabItem { Label("Overview", systemImage: "chart.line.uptrend.xyaxis") }
             NavigationStack { PlanView() }.tabItem { Label("Plan", systemImage: "flag.checkered") }
+            NavigationStack { RetirementView() }.tabItem { Label("Retirement", systemImage: "beach.umbrella") }
             NavigationStack { CashView() }.tabItem { Label("Cash", systemImage: "calendar") }
-            NavigationStack { HoldingsView() }.tabItem { Label("Holdings", systemImage: "chart.pie") }
-            NavigationStack { SettingsView() }.tabItem { Label("Settings", systemImage: "gearshape") }
+            NavigationStack { MoreView() }.tabItem { Label("More", systemImage: "ellipsis") }
         }
+    }
+}
+
+/// The phone shows five tabs, so the rest are listed here.
+struct MoreView: View {
+    var body: some View {
+        List {
+            NavigationLink { HoldingsView() } label: { Label("Holdings", systemImage: "chart.pie") }
+            NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
+        }
+        .navigationTitle("More")
     }
 }
