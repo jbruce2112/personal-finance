@@ -80,6 +80,7 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 - **Holdings with their own path** have their own growth, price changes and sales. After-tax sale money goes to a transfer account, which counts as an investment. Tax is a share of the whole sale, not of the gain.
 - **Loans** charge interest monthly and stop at zero. Without a yearly payment they stay as they are.
 - **One-time costs and spending** come evenly from cash, investments and the transfer account. No sale tax is added for one-time costs.
+- **Retirement spending** can follow the Retirement page. It starts the year after the one you retire at the end of, and leaves out that page's one-time costs.
 - **Goals** can be in today's money, which makes the target rise with inflation.
 - **Tracking a plan** keeps a copy of its figures, so later edits don't move the target.
 
@@ -89,12 +90,13 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 **Retirement** works out what you need to retire, what you'll have, and the age the two meet. It needs your birth year. Everything is in today's money.
 
-- **What you'll need** is your monthly spending for a year, plus tax, divided by the withdrawal rate. One-time costs, health insurance until 65 and kids are added on top. The basic goal leaves out kids.
+- **What you'll need** is your monthly spending for a year, plus tax, divided by the withdrawal rate, with one-time costs on top.
 - **Paying off the house** drops the loan payment from the spending and adds what you'd still owe as a one-time cost. Without a figure of your own, that's today's mortgage balance.
 - **What you'll have** starts from today's investments and steps to each year-end, like plans. Growth after inflation is (1 + return) ÷ (1 + inflation) − 1, and savings are added at the end of the year. An age means the end of the year you turn it.
-- **Partial retirement** can come first, with its own savings and return until full retirement.
-- **Compare with** draws one of your plans on the same chart, using this page's inflation.
-- **Getting to 59½** compares the spending before that age with what's outside retirement accounts and HSAs, if today's split holds.
+- **Inflation and the withdrawal rate** are one pair for this page and every plan. Saving a change in one place changes them all.
+- **Older figures**, from when there was a basic and a full goal, open as one goal: the full one. Its fixed cost, health insurance and kids become one-time costs, and a partial retirement before the full one is left out.
+- **Compare with** draws one of your plans on the same chart, in today's money.
+- **Getting to 59½** compares the spending before that age, and your one-time costs, with what's outside retirement accounts and HSAs, if today's split holds.
 - **Yearly limits** for the 401(k), IRA and HSA are for people under 50 and are kept in `server/src/retirement.ts`.
 
 Changes show straight away and are kept only when you save. **Save to a file** writes your figures as JSON; keep that file out of this repository.

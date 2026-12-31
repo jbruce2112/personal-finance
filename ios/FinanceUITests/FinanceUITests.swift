@@ -50,10 +50,10 @@ final class FinanceUITests: XCTestCase {
         app.swipeUp()
         picture("7 Goals")
         app.tabBars.buttons["Retirement"].tap()
-        XCTAssertTrue(text("your full goal").waitForExistence(timeout: 10))
+        XCTAssertTrue(text("your goal").waitForExistence(timeout: 10))
         sleep(1)
         picture("7r Retirement")
-        for _ in 0..<4 where !text("Full goal at other returns").exists { app.swipeUp() }
+        for _ in 0..<4 where !text("Your goal at other returns").exists { app.swipeUp() }
         XCTAssertTrue(text("15% a year").exists)
         picture("7s Retirement figures")
         app.tabBars.buttons["Cash"].tap()

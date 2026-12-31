@@ -21,8 +21,8 @@ export interface Plan {
   saveUntil: number | null;
   transferGrowth: number;
   holdings: HoldingRule[];
-  /** `yearly` is in today's money and after tax. */
-  spending: { from: number; yearly: number; tax: number } | null;
+  /** `yearly` is in today's money and after tax. When `linked`, all three follow the Retirement page. */
+  spending: { from: number; yearly: number; tax: number; linked?: boolean } | null;
   /** With `projectId`, the name and cost are the project's. */
   events: { year: number; label: string; cents: number; projectId?: number }[];
   drop: { year: number; pct: number } | null;

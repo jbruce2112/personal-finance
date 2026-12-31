@@ -32,3 +32,7 @@ export function Confirm({ label, sure, onConfirm }: { label: string; sure: strin
   const [armed, setArmed] = useState(false), [err, setErr] = useState('');
   return <><button type="button" className={armed ? 'danger' : 'link'} onBlur={() => setArmed(false)} onClick={() => (armed ? onConfirm().catch((e) => setErr(e.message)) : setArmed(true))}>{armed ? sure : label}</button>{err && <span className="bad-text">{err}</span>}</>;
 }
+/** One line that says what a value is, and opens to change it. */
+export function Fold({ label, note, value, open, onToggle, children }: { label: string; note?: ReactNode; value?: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return <div className="fold"><button type="button" aria-expanded={open} onClick={onToggle}><span><b>{label}</b>{note && <small className="muted">{note}</small>}</span><strong>{value}</strong><i aria-hidden="true">›</i></button>{open && <div>{children}</div>}</div>;
+}

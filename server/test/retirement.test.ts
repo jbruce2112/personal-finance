@@ -1,26 +1,35 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { openDb } from '../src/db.js';
+import { openDb, setSetting, type Db } from '../src/db.js';
 import { today } from '../src/import/values.js';
+import { blankRetirement, upgradeRetirement, type Retirement } from '../src/figures.js';
 import { defaultPlan, project } from '../src/projection.js';
-import { blankRetirement, needed, retire, savings, type Facts, type Retirement } from '../src/retirement.js';
+import { needed, retire, savings, type Facts } from '../src/retirement.js';
 
 const facts = (f: Partial<Facts> = {}): Facts => ({ date: '2025-12-31', birthYear: 1985, investments: 10_000_00, open: 6_000_00, mortgage: 0, ...f });
-const own = (r: Partial<Retirement>): Retirement => ({ ...blankRetirement, tax: 0.2, withdrawal: 0.05, inflation: 0, growth: 0, laterGrowth: 0, partialAge: 45, fullAge: 45, ...r });
+const own = (r: Partial<Retirement>): Retirement => ({ ...blankRetirement, tax: 0.2, withdrawal: 0.05, inflation: 0, growth: 0, age: 45, ...r });
+const line = (cents: number, loan?: boolean) => ({ name: 'x', cents, ...(loan && { loan }) });
+/** Figures as they were saved when there was a basic and a full goal. */
+const old = { loanPayment: 1000_00, housing: 500_00, spend: 2000_00, setAside: 500_00, tax: 0.2, withdrawal: 0.05, fixed: 10_000_00, health: 100_00, kids: 50_000_00, payoff: false, owed: null, saving: 1_000_00, growth: 0.06, inflation: 0.02, partialAge: 55, laterSaving: 5_00, laterGrowth: 0.01, fullAge: 60, pay: blankRetirement.pay };
 
 describe('retirement', () => {
   it('turns monthly spending into a goal', () => {
-    const n = needed(own({ loanPayment: 1000_00, housing: 500_00, spend: 2000_00, setAside: 500_00, fixed: 10_000_00, kids: 50_000_00 }), facts());
-    expect(n).toMatchObject({ annual: 48_000_00, gross: 60_000_00, pot: 1_200_000_00, basic: 1_210_000_00, full: 1_260_000_00 });
-  });
-  it('counts health insurance only until 65', () => {
-    expect(needed(own({ health: 100_00, fullAge: 60 }), facts()).health).toBe(7_500_00);
-    expect(needed(own({ health: 100_00, fullAge: 70 }), facts()).health).toBe(0);
+    const n = needed(own({ spend: [line(1000_00, true), line(3000_00)], costs: [line(10_000_00), line(50_000_00)] }), facts());
+    expect(n).toMatchObject({ annual: 48_000_00, gross: 60_000_00, pot: 1_200_000_00, costs: 60_000_00, goal: 1_260_000_00 });
   });
   it('swaps the loan payment for what is owed', () => {
-    const r = { loanPayment: 1000_00, spend: 1000_00, payoff: true };
-    expect(needed(own(r), facts({ mortgage: 90_000_00 }))).toMatchObject({ annual: 12_000_00, owed: 90_000_00, basic: 390_000_00 });
+    const r = { spend: [line(1000_00, true), line(1000_00)], payoff: true };
+    expect(needed(own(r), facts({ mortgage: 90_000_00 }))).toMatchObject({ annual: 12_000_00, owed: 90_000_00, goal: 390_000_00 });
     expect(needed(own({ ...r, owed: 20_000_00 }), facts({ mortgage: 90_000_00 })).owed).toBe(20_000_00);
+  });
+  it('keeps the full goal of figures saved with two goals', () => {
+    const r = upgradeRetirement(old);
+    // 12 × $4,000 ÷ 0.8 ÷ 0.05, the fixed cost, five years of insurance before tax, and kids.
+    expect(needed(r, facts()).goal).toBe(1_200_000_00 + 10_000_00 + 7_500_00 + 50_000_00);
+    expect(r).toMatchObject({ age: 60, saving: 1_000_00, growth: 0.06 });
+    expect(r.spend[0]).toEqual({ name: 'House loan payment', cents: 1000_00, loan: true });
+    expect(upgradeRetirement(r)).toBe(r);
+    expect(upgradeRetirement({ ...old, health: 0, kids: 0, fixed: 0, setAside: 0 })).toMatchObject({ costs: [], spend: [{ loan: true }, {}, {}] });
   });
   it('takes inflation out of growth by dividing, and adds savings at the end of each year', () => {
     const p = savings(own({ growth: 0.21, inflation: 0.1, saving: 1_000_00 }), facts());
@@ -31,34 +40,30 @@ describe('retirement', () => {
     const p = savings(own({ saving: 365_00 }), facts({ date: '2025-07-02' }));
     expect(p.slice(0, 3).map((x) => [x.date, Math.round(x.cents)])).toEqual([['2025-07-02', 10_000_00], ['2025-12-31', 10_182_00], ['2026-12-31', 10_547_00]]);
   });
-  it('switches to the second phase between partial and full retirement', () => {
-    const r = retire(own({ saving: 1_000_00, partialAge: 42, fullAge: 44, laterSaving: 100_00 }), facts());
-    expect([r.atPartial, r.atFull]).toEqual([12_000_00, 12_200_00]);
-  });
-  it('says when each goal is reached and what is short at the target', () => {
-    // 12 × $40 ÷ 0.8 ÷ 0.05 is $12,000, and kids make it $17,000.
-    const r = retire(own({ spend: 40_00, kids: 5_000_00, saving: 1_000_00 }), facts());
-    expect(r).toMatchObject({ basicAge: 42, fullAge: 47, atFull: 15_000_00, surplusBasic: 3_000_00, surplusFull: -2_000_00 });
+  it('says when the goal is reached and what is short at the target', () => {
+    // 12 × $40 ÷ 0.8 ÷ 0.05 is $12,000, and the cost makes it $17,000.
+    const r = retire(own({ spend: [line(40_00)], costs: [line(5_000_00)], saving: 1_000_00 }), facts());
+    expect(r).toMatchObject({ goalAge: 47, atTarget: 15_000_00, surplus: -2_000_00 });
     expect(r.rates.map((x) => x.growth)).toEqual([0.15, 0.1, 0.07, 0]);
-    expect(r.rates.at(-1)).toMatchObject({ cents: 15_000_00, basic: 42, full: 47 });
-    expect(retire(own({ spend: 1_000_00 }), facts()).fullAge).toBeNull();
+    expect(r.rates.at(-1)).toMatchObject({ cents: 15_000_00, reached: 47 });
+    expect(retire(own({ spend: [line(1_000_00)] }), facts()).goalAge).toBeNull();
   });
   it('copes with a target age that has passed', () => {
-    expect(retire(own({ partialAge: 30, fullAge: 35, saving: 1_000_00 }), facts())).toMatchObject({ target: 40, atPartial: 10_000_00, atFull: 10_000_00 });
+    expect(retire(own({ age: 35, saving: 1_000_00 }), facts())).toMatchObject({ target: 40, atTarget: 10_000_00 });
   });
   it('puts a plan in the same money', () => {
     const rows = project({ date: '2025-12-31', accounts: [{ id: 1, kind: 'brokerage', cents: 10_000_00, holdings: [] }] }, { ...defaultPlan(2025), endYear: 2027, inflation: 0, accounts: { 1: { growth: 0.1 } } });
-    const r = retire(own({ inflation: 0.1, spend: 33_00 }), facts(), [], { name: 'Mine', rows });
-    expect(r.plan).toMatchObject({ lastAge: 42, cents: null, basic: 40, points: [{ cents: 10_000_00 }, { cents: 10_000_00 }, { cents: 10_000_00 }] });
+    const r = retire(own({ inflation: 0.1, spend: [line(33_00)] }), facts(), [], { name: 'Mine', rows });
+    expect(r.plan).toMatchObject({ lastAge: 42, cents: null, reached: 40, points: [{ cents: 10_000_00 }, { cents: 10_000_00 }, { cents: 10_000_00 }] });
   });
   it('gives a plan’s balance in whole cents', () => {
     const rows = project({ date: '2025-12-31', accounts: [{ id: 1, kind: 'brokerage', cents: 10_000_01, holdings: [] }] }, { ...defaultPlan(2025), endYear: 2032, inflation: 0, accounts: { 1: { growth: 0.07 } } });
     expect(Number.isInteger(retire(own({ inflation: 0.03 }), facts(), [], { name: 'Mine', rows }).plan!.cents)).toBe(true);
   });
   it('checks the years before 59½ against money outside retirement accounts', () => {
-    const r = retire(own({ spend: 80_00, fixed: 100_00 }), facts());
+    const r = retire(own({ spend: [line(80_00)], costs: [line(100_00)] }), facts());
     expect(r.bridge).toEqual({ years: 14.5, need: 17_500_00, have: 6_000_00 });
-    expect(retire(own({ partialAge: 60, fullAge: 60 }), facts()).bridge.years).toBe(0);
+    expect(retire(own({ age: 60 }), facts()).bridge.years).toBe(0);
   });
   it('adds up pay, with bonus deferrals taken from the bonus only', () => {
     const pay = { goal: 0.2, salary: 100_000_00, bonus: 0.1, plan: 0.1, planBonus: 0.5, hsa: 1_000_00, ira: 2_000_00, other: 3_000_00 };
@@ -67,11 +72,12 @@ describe('retirement', () => {
 });
 
 describe('the retirement page', () => {
-  let app: ReturnType<typeof buildApp>, auth: Record<string, string>;
+  let db: Db, app: ReturnType<typeof buildApp>, auth: Record<string, string>;
   const y = +today().slice(0, 4);
   const call = async (method: string, url: string, payload?: any) => { const r = await app.inject({ method: method as any, url, payload, headers: auth }); return { code: r.statusCode, body: r.json() }; };
   beforeEach(async () => {
-    app = buildApp({ db: openDb(':memory:') });
+    db = openDb(':memory:');
+    app = buildApp({ db });
     auth = { authorization: `Bearer ${(await app.inject({ method: 'POST', url: '/api/setup', payload: { password: 'long enough' } })).json().token}` };
     for (const [name, kind, cents] of [['Broker', 'brokerage', 5_000_00], ['401(k)', 'retirement', 3_000_00], ['Bank', 'checking', 900_00], ['Home loan', 'mortgage', -70_000_00]] as const) {
       const { body } = await call('POST', '/api/accounts', { name, kind });
@@ -86,7 +92,7 @@ describe('the retirement page', () => {
   });
   it('tries changes without keeping them, and keeps them when saved', async () => {
     await call('PUT', '/api/settings', { birthYear: y - 40 });
-    const input = { ...blankRetirement, saving: 1_234_00, spend: 100_00 };
+    const input = { ...blankRetirement, saving: 1_234_00, spend: [line(100_00)] };
     expect((await call('POST', '/api/retirement/try', { input })).body.result.need.annual).toBe(1_200_00);
     expect((await call('GET', '/api/retirement')).body.started).toBe(false);
     expect((await call('PUT', '/api/retirement', { input })).code).toBe(200);
@@ -94,8 +100,44 @@ describe('the retirement page', () => {
     expect((await call('GET', '/api/retirement/export')).body).toEqual({ retirement: input });
   });
   it('refuses figures that make no sense', async () => {
-    for (const bad of [{ withdrawal: 0 }, { tax: 1 }, { saving: -1 }, { partialAge: 60, fullAge: 50 }]) expect((await call('PUT', '/api/retirement', { input: { ...blankRetirement, ...bad } })).code).toBe(400);
+    for (const bad of [{ withdrawal: 0 }, { tax: 1 }, { saving: -1 }, { age: 12 }, { spend: 5 }]) expect((await call('PUT', '/api/retirement', { input: { ...blankRetirement, ...bad } })).code).toBe(400);
     expect((await call('PUT', '/api/retirement', { input: { spend: 1 } })).code).toBe(400);
+  });
+  it('still opens figures and files saved with two goals', async () => {
+    await call('PUT', '/api/settings', { birthYear: y - 40 });
+    setSetting(db, 'retirement', old);
+    expect((await call('GET', '/api/retirement')).body).toMatchObject({ started: true, input: { age: 60, inflation: 0.02 }, result: { need: { goal: 1_267_500_00 } } });
+    expect((await call('PUT', '/api/retirement', { input: { ...old, fullAge: 62 } })).code).toBe(200);
+    expect((await call('GET', '/api/retirement')).body.input).toMatchObject({ age: 62, costs: [{}, {}, { name: 'Kids', cents: 50_000_00 }] });
+    // What an iPhone app that hasn't been updated reads.
+    const { input, result: r } = (await call('GET', '/api/retirement')).body;
+    expect([input.partialAge, r.need.basic, r.need.full, r.surplusBasic, r.atFull, r.basicAge, r.fullAge, r.rates[0].full, 'plan' in r]).toEqual([62, r.need.goal, r.need.goal, r.surplus, r.atTarget, r.goalAge, r.goalAge, r.rates[0].reached, true]);
+  });
+  it('shares inflation and the withdrawal rate with every plan', async () => {
+    const plans = async () => (await call('GET', '/api/plan')).body;
+    await call('POST', '/api/plans', { name: 'One', plan: { ...defaultPlan(y), inflation: 0.05, withdrawal: 0.03 } });
+    expect((await call('GET', '/api/retirement')).body.input).toMatchObject({ inflation: 0.05, withdrawal: 0.03 });
+    await call('POST', '/api/plans', { name: 'Two', plan: defaultPlan(y) });
+    expect((await plans()).scenarios.map((s: any) => s.plan.inflation)).toEqual([0.03, 0.03]);
+    await call('PUT', '/api/retirement', { input: { ...blankRetirement, inflation: 0.01, withdrawal: 0.02 } });
+    expect(await plans()).toMatchObject({ blank: { inflation: 0.01, withdrawal: 0.02 }, scenarios: [{ plan: { inflation: 0.01 } }, { plan: { withdrawal: 0.02 } }] });
+    await call('PATCH', '/api/plans/1', { name: 'Renamed' });
+    expect((await call('GET', '/api/retirement')).body.input.inflation).toBe(0.01);
+  });
+  it('lets a plan follow the retirement spending', async () => {
+    expect((await call('GET', '/api/plan')).body.retirement).toBeNull();
+    await call('PUT', '/api/settings', { birthYear: y - 40 });
+    const input = { ...blankRetirement, age: 50, tax: 0.2, spend: [line(100_00), line(50_00, true)] };
+    await call('PUT', '/api/retirement', { input });
+    const { retirement: spending } = (await call('GET', '/api/plan')).body;
+    // You retire at the end of the year you turn 50, so spending starts in the next.
+    expect(spending).toEqual({ from: y + 11, yearly: 1_800_00, tax: 0.2, linked: true });
+    await call('POST', '/api/plans', { name: 'One', plan: { ...defaultPlan(y), spending } });
+    await call('PUT', '/api/retirement', { input: { ...input, age: 52, payoff: true } });
+    const now = async () => (await call('GET', '/api/plan')).body.scenarios[0].plan.spending;
+    expect(await now()).toEqual({ from: y + 13, yearly: 1_200_00, tax: 0.2, linked: true });
+    await call('PUT', '/api/settings', { birthYear: null });
+    expect(await now()).toEqual({ from: y + 11, yearly: 1_800_00, tax: 0.2 });
   });
   it('compares with the tracked plan unless another is picked', async () => {
     await call('PUT', '/api/settings', { birthYear: y - 40 });
