@@ -137,6 +137,13 @@ final class CoreTests: XCTestCase {
         let withLoan: CashPage.Year = try Client.decode(Data(year(2030, [row("initial", "2030-01-01", 9), row("scheduled", "2030-02-01", 3), row("loan", "2030-02-01", 3, #","planned":900"#)]).utf8))
         XCTAssertEqual(withLoan.lowestRow, 1)
         XCTAssertEqual(y[0].planned(on: "2030-01-20", loan: false), 9)
+        // The first row, a loan payment and a real balance each have their own icon, and only the payment is money out.
+        XCTAssertEqual(withLoan.rows.map(\.symbol), ["minus", "creditcard", "checkmark"])
+        XCTAssertEqual(withLoan.rows.map(\.hasAmount), [false, true, false])
+        XCTAssertEqual(withLoan.rows.indices.map(withLoan.endsMonth), [true, false, false])
+        let amounts = try ["-5", "5"].map { c -> CashPage.Row in try Client.decode(Data(row("amount", "2030-02-01", 3).replacingOccurrences(of: #""cents":-5"#, with: #""cents":\#(c)"#).utf8)) }
+        XCTAssertEqual(amounts.map(\.symbol), ["arrow.up.right", "arrow.down.left"])
+        XCTAssertEqual(amounts.map(\.isIn), [false, true])
     }
     func testRetirementWords() throws {
         func page(goalAge: String, surplus: Int, spend: Int = 100) throws -> RetirementPage {

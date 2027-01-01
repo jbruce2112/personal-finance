@@ -43,6 +43,8 @@ extension AppColor {
         case .pink: Color(0xC2307C, 0xE0559F)
         }
     }
+    /// For money going out. Green and teal would look like money coming in, so there it's blue.
+    var spend: AppColor { self == .green || self == .teal ? .blue : self }
     /// For buttons, links and the tab bar. Dark enough to read as text.
     var tint: Color {
         switch self {

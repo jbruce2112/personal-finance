@@ -23,7 +23,7 @@ struct CashView: View {
                     if "\(y.year)-01-01" <= d.today { Button("Compare with your real balance", systemImage: "plus") { entering = y } }
                 }
                 Section {
-                    ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: r.balance < d.settings.cushion) }
+                    ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: r.balance < d.settings.cushion).listRowSeparator(.hidden, edges: .top).listRowSeparator(y.endsMonth(i) ? .visible : .hidden, edges: .bottom) }
                 } header: { Text("\(String(y.year)) plan") } footer: { Text("The smaller figure is what’s left in \(y.main) after each event.") }
                 Section {
                     if let server = session.client?.server, let url = URL(string: "/#/cash", relativeTo: server) { Link("Change the plan in the web app", destination: url.absoluteURL) }
@@ -66,6 +66,10 @@ private struct CashCard: View {
         }
         Chart {
             if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
+            ForEach(points) { p in
+                AreaMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd)
+                    .foregroundStyle(.linearGradient(colors: [main.opacity(0.32), main.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+            }
             ForEach(points) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd).foregroundStyle(main).lineStyle(.init(lineWidth: 2)) }
             if let x = Day.date(low.date) { PointMark(x: .value("Date", x), y: .value("Balance", low.cents.dollars)).foregroundStyle(Color.c2).symbolSize(80) }
             if let picked { RuleMark(x: .value("Date", picked)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1)) }
@@ -98,9 +102,17 @@ private struct CashRow: View {
     let r: CashPage.Row
     let lowest: Bool
     let low: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let spend = Look.shared.color.spend, fill = spend.main.opacity(scheme == .dark ? 0.18 : 0.08)
         HStack(alignment: .firstTextBaseline) {
+            Image(systemName: r.symbol).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(r.isOut ? spend.tint : r.isCheck || r.isLoanCheck ? Color.up : .secondary)
+                .frame(width: 28, height: 28)
+                .background { if r.isOut { Circle().fill(fill) } else { Circle().strokeBorder(.quaternary) } }
+                .padding(.trailing, 4)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.name)
                 Text([Day.label(r.date), r.note].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
@@ -108,18 +120,24 @@ private struct CashRow: View {
             }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
-                if !r.isLoanCheck { Text(r.isCheck ? Money.signed(r.cents) : Money.whole(r.cents)) }
+                if r.hasAmount {
+                    Text(Money.signed(r.cents))
+                        .fontWeight(r.isOut ? .semibold : .regular)
+                        .foregroundStyle(r.isOut ? spend.tint : r.isIn ? Color.up : .primary)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
+                        .background { if r.isOut { RoundedRectangle(cornerRadius: 7).fill(fill) } }
+                        .padding(.trailing, -7)
+                }
                 Text(Money.whole(r.balance)).font(.footnote).foregroundStyle(low ? Color.down : .secondary)
             }.monospacedDigit().fixedSize()
         }
-        .listRowBackground(r.isOut ? Color.moneyOut : r.isCheck || r.isLoanCheck ? Color.realBalance : nil)
+        .listRowBackground(r.isCheck || r.isLoanCheck ? Color.realBalance : nil)
         .accessibilityElement(children: .combine)
     }
 }
 
 private extension Color {
-    // The web app's row colors.
-    static let moneyOut = Color(0xD6EAFB, 0x17304B)
+    // The web app's color for a real balance.
     static let realBalance = Color(0xE9F7EC, 0x14301A)
 }
 
