@@ -45,17 +45,19 @@ struct RetirementView: View {
 
     @ViewBuilder private func pace(_ t: RetirementPage.Track, _ d: RetirementPage) -> some View {
         Section {
-            if t.date == d.date {
-                Text("Tracking started today. Check back after your next balance update.").foregroundStyle(.secondary)
+            let behind = d.investments < t.expected ?? 0
+            if t.expected == nil {
+                Text(t.verdict(now: d.investments))
+            } else if t.earlyUntil != nil {
+                Label { Text(t.verdict(now: d.investments)) } icon: { Image(systemName: "clock").foregroundStyle(.secondary) }
             } else {
-                let behind = d.investments < t.expected ?? 0
-                Label { Text(t.verdict(now: d.investments)) } icon: { if t.expected != nil { Image(systemName: behind ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(behind ? Color.down : Color.up) } }
-                if let e = t.expected {
-                    AmountRow(amount: Money.whole(e)) { Text("Expected by now") }
-                    PaceChart(t: t)
-                }
+                Label { Text(t.verdict(now: d.investments)) } icon: { Image(systemName: behind ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(behind ? Color.down : Color.up) }
             }
-        } header: { Text("Are you on pace?") } footer: {
+            if let e = t.expected {
+                AmountRow(amount: Money.whole(e)) { Text("Expected by now") }
+                PaceChart(t: t)
+            }
+        } header: { Text("Are you on track?") } footer: {
             Text("Compared with your projection from \(Day.label(t.date)), in actual dollars, so it includes inflation.\(t.newAccounts > 0 ? " Investment accounts added since then change the comparison." : "")")
         }
         .listRowSeparator(.hidden)
@@ -78,19 +80,25 @@ private struct PaceChart: View {
     }
     private var lines: [Line] {
         let expected = t.history.compactMap { point($0.date, $0.expected) } + t.ahead.compactMap { point($0.date, $0.cents) }
-        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .main, points: t.history.compactMap { point($0.date, $0.cents) })]
+        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .main, points: (t.before ?? []).compactMap { point($0.date, $0.cents) } + t.history.compactMap { point($0.date, $0.cents) })]
     }
 
     var body: some View {
-        let lines = lines
+        let lines = lines, now = lines[1].points.last
+        // On the side of the dot away from the projection, so the line doesn't cross the word.
+        let above = (now?.value ?? 0) > (lines[0].points.first { $0.date == now?.date }?.value ?? .infinity)
         Chart {
             ForEach(lines) { l in ForEach(l.points) { p in
                 LineMark(x: .value("Date", p.date), y: .value("Amount", p.value), series: .value("Line", l.id)).foregroundStyle(l.color).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
             } }
+            if let now {
+                PointMark(x: .value("Date", now.date), y: .value("Amount", now.value)).foregroundStyle(Color.main).symbolSize(70)
+                    .annotation(position: above ? .top : .bottom, spacing: 4) { Text("Today").font(.caption2).foregroundStyle(.secondary) }
+            }
         }
         .moneyAxis()
         .frame(height: 200)
-        .accessibilityLabel("Your investments since \(Day.label(t.date)), beside what you expected")
+        .accessibilityLabel("Your investments since \(Day.label(t.before?.first?.date ?? t.date)), beside what you expected")
         VStack(alignment: .leading, spacing: 4) {
             ForEach(lines) { l in HStack { Capsule().fill(l.color).frame(width: 18, height: 3); Text(l.id) } }
         }.font(.footnote)

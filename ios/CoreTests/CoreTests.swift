@@ -180,6 +180,16 @@ final class CoreTests: XCTestCase {
         let withLoan: CashPage.Year = try Client.decode(Data(year(2030, [row("initial", "2030-01-01", 9), row("scheduled", "2030-02-01", 3), row("loan", "2030-02-01", 3, #","planned":900"#)]).utf8))
         XCTAssertEqual(withLoan.lowestRow, 1)
         XCTAssertEqual(y[0].planned(on: "2030-01-20", loan: false), 9)
+        // Of the first row, a loan payment and a real balance, only the payment has an icon and moves money.
+        XCTAssertEqual(withLoan.rows.map(\.symbol), [nil, "creditcard", nil])
+        XCTAssertEqual(withLoan.rows.map(\.hasAmount), [false, true, false])
+        XCTAssertEqual(withLoan.rows.indices.map(withLoan.endsMonth), [true, false, false])
+        let amounts = try ["-5", "5"].map { c -> CashPage.Row in try Client.decode(Data(row("amount", "2030-02-01", 3).replacingOccurrences(of: #""cents":-5"#, with: #""cents":\#(c)"#).utf8)) }
+        XCTAssertEqual(amounts.map(\.symbol), ["minus", "plus"])
+        // A vest is money in, with the same icon.
+        let vest: CashPage.Row = try Client.decode(Data(row("vest", "2030-02-01", 3).replacingOccurrences(of: #""cents":-5"#, with: #""cents":5"#).utf8))
+        XCTAssertEqual(vest.symbol, "plus")
+        XCTAssertEqual(amounts.map(\.isIn), [false, true])
     }
     func testRetirementWords() throws {
         func page(goalAge: String, surplus: Int, spend: Int = 100) throws -> RetirementPage {
@@ -199,11 +209,15 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(short.track)
     }
     func testPaceWords() throws {
-        func track(_ expected: String) throws -> RetirementPage.Track { try Client.decode(Data(#"{"date":"2025-12-31","age":62,"expected":\#(expected),"newAccounts":0,"history":[{"date":"2025-12-31","cents":500,"expected":500}],"ahead":[{"date":"2027-12-31","cents":900}]}"#.utf8)) }
+        func track(_ expected: String, more: String = "") throws -> RetirementPage.Track { try Client.decode(Data(#"{"date":"2025-12-31","age":62,"expected":\#(expected),"newAccounts":0,\#(more)"history":[{"date":"2025-12-31","cents":500,"expected":500}],"ahead":[{"date":"2027-12-31","cents":900}]}"#.utf8)) }
         XCTAssertEqual(try track("59000000").verdict(now: 57_000_000), "You’re $20,000 behind where you expected to be.")
         XCTAssertEqual(try track("59000000").verdict(now: 59_500_000), "You’re $5,000 ahead of where you expected to be.")
         XCTAssertEqual(try track("59000000").verdict(now: 59_000_000), "You’re right where you expected to be.")
         XCTAssertEqual(try track("null").verdict(now: 1), "You’ve passed 62, the age this projection ran to.")
+        XCTAssertNil(try track("1").before)
+        let new = try track("59000000", more: #""earlyUntil":"2026-01-31","before":[{"date":"2024-12-31","cents":400}],"#)
+        XCTAssertEqual(new.verdict(now: 1), "Too early to tell. From Jan 31, 2026, this says whether you’re ahead or behind.")
+        XCTAssertEqual(new.before?.first?.cents, 400)
     }
     func testSavedCopies() {
         let s = Saved(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
@@ -276,6 +290,8 @@ final class CoreTests: XCTestCase {
         let page: RetirementPage = try await c.send("GET", "/retirement")
         let r = try XCTUnwrap(page.result)
         XCTAssertEqual(page.track?.expected, page.investments)
+        XCTAssertNotNil(page.track?.earlyUntil)
+        XCTAssertGreaterThan(page.track?.before?.count ?? 0, 20)
         XCTAssertEqual(o.goals.first?.cents, r.need.goal)
         XCTAssertEqual(r.rates.count, 3)
         XCTAssertFalse(r.isEmpty)

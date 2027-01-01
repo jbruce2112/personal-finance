@@ -143,10 +143,10 @@ function YearTable({ r, loan, pick }: any) {
 
 /** A real balance, of the fund or of the loan. */
 const isReal = (r: any) => r.kind === 'check' || r.kind === 'loan';
-/** A row's icon says what it is. Filled ones are money out. */
-const ICONS = { out: 'M7 17 17 7M9 7h8v8', in: 'M17 7 7 17M15 17H7V9', loan: 'M4 7h16v10H4zM4 11h16', project: 'M4 11l8-7 8 7M6 10v9h12v-9', vest: 'M4 17l5-5 4 3 7-8M15 7h5v5', real: 'M5 12l5 5 9-10', initial: 'M6 12h12' };
-const iconOf = (r: any): keyof typeof ICONS => (isReal(r) ? 'real' : ['initial', 'project', 'vest'].includes(r.kind) ? r.kind : ['scheduled', 'payment', 'extra'].includes(r.kind) ? 'loan' : r.cents < 0 ? 'out' : 'in');
-const RowIcon = ({ r }: any) => <i className="what-row" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[iconOf(r)]} /></svg></i>;
+/** Four icons: money in, money out, a project and a loan payment. The starting balance and real balances have none. */
+const ICONS = { in: 'M12 5v14M5 12h14', out: 'M5 12h14', loan: 'M4 7h16v10H4zM4 11h16', project: 'M4 11l8-7 8 7M6 10v9h12v-9' };
+const iconOf = (r: any): keyof typeof ICONS => (r.kind === 'project' ? 'project' : ['scheduled', 'payment', 'extra'].includes(r.kind) ? 'loan' : r.cents < 0 ? 'out' : 'in');
+const RowIcon = ({ r }: any) => (r.kind === 'initial' || isReal(r) ? null : <i className="what-row" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[iconOf(r)]} /></svg></i>);
 function rowNote(r: any, y: any, first: number) {
   if (r.kind === 'initial') return y.year > first ? `Carried over from ${y.year - 1}` : null;
   if (isReal(r)) return `${r.from ? `From ${r.from}. ` : ''}Plan said ${money(r.planned)}`;
