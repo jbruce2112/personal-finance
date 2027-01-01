@@ -8,25 +8,17 @@
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application; includeInIndex = 0; path = Finance.app; sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		F1A000000000000000000002 /* uiprod */ = {
-			isa = PBXFileReference;
-			explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FinanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;
-		};
 		F1A000000000000000000003 /* FinanceDir */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Finance; sourceTree = "<group>";
 		};
-		F1A000000000000000000004 /* FinanceUITestsDir */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = FinanceUITests; sourceTree = "<group>";
-		};
 		F1A000000000000000000005 /* products */ = {
 			isa = PBXGroup;
-			children = (F1A000000000000000000001, F1A000000000000000000002); name = Products; sourceTree = "<group>";
+			children = (F1A000000000000000000001); name = Products; sourceTree = "<group>";
 		};
 		F1A000000000000000000006 /* main */ = {
 			isa = PBXGroup;
-			children = (F1A000000000000000000003, F1A000000000000000000004, F1A000000000000000000005); sourceTree = "<group>";
+			children = (F1A000000000000000000003, F1A000000000000000000005); sourceTree = "<group>";
 		};
 		F1A000000000000000000007 /* appSources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -40,37 +32,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
 		};
-		F1A00000000000000000000A /* uiSources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
-		};
-		F1A00000000000000000000B /* uiFrameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
-		};
-		F1A00000000000000000000C /* uiResources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
-		};
 		F1A00000000000000000000E /* appTarget */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F1A00000000000000000000D; buildPhases = (F1A000000000000000000007, F1A000000000000000000008, F1A000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F1A000000000000000000003); name = Finance; productName = Finance; productReference = F1A000000000000000000001; productType = "com.apple.product-type.application";
 		};
-		F1A000000000000000000011 /* uiTarget */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = F1A000000000000000000010; buildPhases = (F1A00000000000000000000A, F1A00000000000000000000B, F1A00000000000000000000C); buildRules = (); dependencies = (F1A00000000000000000000F); fileSystemSynchronizedGroups = (F1A000000000000000000004); name = FinanceUITests; productName = FinanceUITests; productReference = F1A000000000000000000002; productType = "com.apple.product-type.bundle.ui-testing";
-		};
-		F1A000000000000000000013 /* uiProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = F1A000000000000000000012; proxyType = 1; remoteGlobalIDString = F1A00000000000000000000E; remoteInfo = Finance;
-		};
-		F1A00000000000000000000F /* uiDep */ = {
-			isa = PBXTargetDependency;
-			target = F1A00000000000000000000E; targetProxy = F1A000000000000000000013;
-		};
 		F1A000000000000000000012 /* project */ = {
 			isa = PBXProject;
-			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; TargetAttributes = { F1A000000000000000000011 = { TestTargetID = F1A00000000000000000000E; }; }; }; buildConfigurationList = F1A000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F1A000000000000000000006; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = F1A000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (F1A00000000000000000000E, F1A000000000000000000011);
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; }; buildConfigurationList = F1A000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F1A000000000000000000006; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = F1A000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (F1A00000000000000000000E);
 		};
 		F1A000000000000000000015 /* projectDebug */ = {
 			isa = XCBuildConfiguration;
@@ -115,24 +83,6 @@
 		F1A00000000000000000000D /* appConfigs */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (F1A000000000000000000017, F1A000000000000000000018); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
-		};
-		F1A000000000000000000019 /* uiDebug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.jbruce2112.finances.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = Finance;
-			};
-			name = Debug;
-		};
-		F1A00000000000000000001A /* uiRelease */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.jbruce2112.finances.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = Finance;
-			};
-			name = Release;
-		};
-		F1A000000000000000000010 /* uiConfigs */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (F1A000000000000000000019, F1A00000000000000000001A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
 		};
 	};
 	rootObject = F1A000000000000000000012 /* Project object */;
