@@ -15,8 +15,48 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(d.change(by[2]!), 2000)
         XCTAssertNil(d.change(by[4]!))
         XCTAssertEqual(try d.request(c.accounts), CheckinRequest(balances: [.init(id: 2, cents: -7000), .init(id: 4, cents: 1200)], same: [3]))
+        // Its holdings were edited since, so it no longer asks.
+        d.same.insert(5)
+        XCTAssertFalse(d.isFilled(try XCTUnwrap(try Client.decode(Data("{\"accounts\":[\(item(5, "brokerage", "investments", "9", true, false))]}".utf8)) as Checkin?).accounts[0]))
         d.typed[1] = "1.2.3"
         XCTAssertThrowsError(try d.request(c.accounts))
+    }
+
+    func testRing() throws {
+        func ring(_ cents: [Int]) -> Ring { Ring(cents.enumerated().map { .init(key: "\($0.offset)", label: "H\($0.offset)", cents: $0.element) }) }
+        let r = ring([25, 50, 0, -5, 25])
+        XCTAssertEqual(r.slices.map(\.key), ["1", "0", "4"])
+        XCTAssertEqual(r.slices.map(\.color), [1, 2, 3])
+        XCTAssertEqual(r.total, 100)
+        XCTAssertEqual(r.below.map(\.label), ["H3"])
+        // Clockwise from the top: the right half, then the lower left, then the upper left.
+        XCTAssertEqual([(9, 0), (-6, 6), (-6, -6)].map { r.slice(x: $0.0, y: $0.1, inner: 7, outer: 10)?.key }, ["1", "0", "4"])
+        XCTAssertNil(r.slice(x: 1, y: 1, inner: 7, outer: 10))
+        XCTAssertNil(r.slice(x: 11, y: 0, inner: 7, outer: 10))
+        XCTAssertEqual(ring([6, 5, 4, 3, 2, 1]).slices.map(\.color), [1, 2, 3, 4, 5, 7])
+        let many = ring(Array(1...13))
+        XCTAssertEqual(many.slices.count, 11)
+        XCTAssertEqual(many.slices.last, .init(key: " other", label: "Other (3)", cents: 6, color: nil))
+        XCTAssertEqual(ring(Array(1...11)).slices.last?.label, "H0")
+        XCTAssertEqual(ring([]).slices.count, 0)
+    }
+
+    func testHoldingsByAccount() throws {
+        func holdings(_ extra: String) throws -> Holdings { try Client.decode(Data(#"{"holdings":[{"key":"T:AAA","symbol":"AAA","name":"A fund","quantity":1,"cents":700,"costCents":0,"costKnown":false,"price":7,"priceDate":null,"accounts":[{"id":1,"name":"Broker"}]}],"unlistedCents":300,"quotes":{"enabled":false,"last":null}\#(extra)}"#.utf8)) }
+        let h = try holdings(#","accounts":[{"id":1,"name":"Broker","kind":"brokerage","closed":false,"cents":700,"asOf":"2030-01-02","count":1},{"id":2,"name":"Plan","kind":"retirement","closed":false,"cents":300,"asOf":null,"count":null},{"id":3,"name":"Gone","kind":"hsa","closed":true,"cents":0,"asOf":null,"count":0}]"#)
+        XCTAssertEqual(h.byHolding.slices.map(\.label), ["AAA", "Not itemized"])
+        XCTAssertEqual(h.byAccount.slices.map(\.label), ["Broker", "Plan"])
+        XCTAssertEqual(h.shownAccounts.map(\.note), ["Brokerage · 1 holding · Jan 2, 2030", "Retirement · total balance only"])
+        XCTAssertFalse(h.shownAccounts[0].account.isDebt)
+        let old = try holdings("")
+        XCTAssertEqual(old.byAccount.slices.count, 0)
+        XCTAssertEqual(old.shownAccounts.count, 0)
+    }
+
+    func testReachHint() throws {
+        for (address, word) in ["192.168.1.20": "home Wi-Fi", "nas": "home Wi-Fi", "100.101.2.3": "Tailscale", "box.tail1234.ts.net": "Tailscale", "money.example.com": "internet"] {
+            XCTAssertTrue(reachHint(try serverURL(address)).contains(word), address)
+        }
     }
 
     func testOverviewMeasures() throws {
@@ -95,6 +135,9 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Money.cents("0.29"), 29)
         XCTAssertEqual(Money.cents(".5"), 50)
         XCTAssertEqual(Money.cents("1.005"), 101)
+        XCTAssertEqual(Money.typed(-123405), "-1234.05")
+        XCTAssertEqual(Money.flipped("-5"), "5")
+        XCTAssertEqual(Money.flipped("5"), "-5")
         for bad in ["", "-", "abc", "1.2.3", "12abc", "1e5", "99999999999999999"] { XCTAssertNil(Money.cents(bad), bad) }
     }
     func testDays() {
@@ -202,12 +245,15 @@ final class CoreTests: XCTestCase {
         var d: AccountDetail = try await c.send("GET", "/accounts/\(card.id)")
         XCTAssertEqual(d.account.shown, 50_000)
         XCTAssertNil(d.positions)
+        let _: Done = try await c.send("PUT", "/balances/\(try XCTUnwrap(d.balances.first).id)", body: NewBalance(cents: -60_000, date: Day.iso(.now)))
+        d = try await c.send("GET", "/accounts/\(card.id)")
+        XCTAssertEqual(d.account.shown, 60_000)
         let _: Done = try await c.send("DELETE", "/balances/\(try XCTUnwrap(d.balances.first).id)")
         d = try await c.send("GET", "/accounts/\(card.id)")
-        XCTAssertEqual(d.balances.count, 36)
+        XCTAssertEqual(d.balances.count, 6)
         XCTAssertEqual(d.chart?.range, "1y")
         d = try await c.send("GET", "/accounts/\(card.id)?range=all")
-        XCTAssertGreaterThanOrEqual(d.history.count, 36)
+        XCTAssertGreaterThanOrEqual(d.history.count, 6)
 
         XCTAssertNil(d.outlook)
 
@@ -222,6 +268,9 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(d.positions?.count, 3)
         let h: Holdings = try await c.send("GET", "/holdings")
         XCTAssertEqual(h.total, o.total(.investments))
+        XCTAssertEqual(h.byHolding.total, h.total)
+        XCTAssertEqual(h.byAccount.total, h.total)
+        XCTAssertEqual(h.shownAccounts.map(\.name).sorted(), ["401(k)", "Index brokerage"])
         do { _ = try await c.data("POST", "/prices/refresh"); XCTFail("prices are off") } catch let p as Problem { XCTAssertEqual(p.message, "Turn on automatic prices first.") }
 
         let page: RetirementPage = try await c.send("GET", "/retirement")

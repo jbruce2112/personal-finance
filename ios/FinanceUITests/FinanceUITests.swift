@@ -52,12 +52,25 @@ final class FinanceUITests: XCTestCase {
         checking.typeText("5900.25")
         picture("2a Update balances")
         app.buttons["Done"].tap()
+        // Going back keeps what was typed.
+        app.navigationBars.buttons["Overview"].tap()
+        XCTAssertTrue(text("Assets").waitForExistence(timeout: 10))
+        text("Update balances").tap()
+        XCTAssertTrue(savings.waitForExistence(timeout: 10))
+        XCTAssertEqual(savings.value as? String, "24000")
+        XCTAssertEqual(checking.value as? String, "5900.25")
         let save = app.buttons["Save 2 accounts"]
         for _ in 0..<4 where !save.exists || save.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
         save.tap()
         for _ in 0..<4 where !text("Saved 2 accounts").waitForExistence(timeout: 3) { app.swipeDown() }
         XCTAssertTrue(text("Saved 2 accounts").exists)
         picture("2b Updated balances")
+        let rest = text("Up to date ("), edit = text("Edit holdings in Index brokerage")
+        for _ in 0..<8 where !rest.exists || rest.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        rest.tap()
+        for _ in 0..<8 where !edit.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(edit.exists)
+        picture("2b Link to holdings")
         app.navigationBars.buttons["Overview"].tap()
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 10))
         let every = app.buttons["See every month"]
@@ -96,6 +109,27 @@ final class FinanceUITests: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(text("$432.10").waitForExistence(timeout: 10))
         picture("5 Account")
+        func row(_ amount: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", amount)).firstMatch }
+        let typed = row("$432.10"), fixed = row("$543.21")
+        for _ in 0..<6 where !typed.exists || typed.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        typed.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        picture("5 Edit a balance")
+        // At the far right, so the cursor lands after the last digit.
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "543.21")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(fixed.waitForExistence(timeout: 10))
+        XCTAssertFalse(typed.exists)
+        fixed.tap()
+        XCTAssertTrue(app.buttons["Delete balance"].waitForExistence(timeout: 5))
+        app.buttons["Delete balance"].tap()
+        let sure = row("Delete the balance from")
+        XCTAssertTrue(sure.waitForExistence(timeout: 5))
+        sure.tap()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(fixed.waitForNonExistence(timeout: 10))
 
         // Paying off a loan offers to close it.
         app.navigationBars.buttons["Overview"].tap()
@@ -151,6 +185,18 @@ final class FinanceUITests: XCTestCase {
         app.tabBars.buttons["Investments"].tap()
         XCTAssertTrue(text("VTI").waitForExistence(timeout: 10))
         picture("8 Investments")
+        let slice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'VTI'")).firstMatch
+        for _ in 0..<4 where !slice.exists || slice.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        slice.tap()
+        XCTAssertTrue(slice.isSelected)
+        picture("8a Investments, one picked")
+        let broker = text("3 holdings")
+        for _ in 0..<8 where !broker.exists || broker.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        picture("8b Investment accounts")
+        broker.tap()
+        XCTAssertTrue(app.buttons["Update balance"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Index brokerage"].exists)
+        app.navigationBars.buttons["Investments"].tap()
 
         XCUIDevice.shared.appearance = .dark
         app.tabBars.buttons["Overview"].tap()

@@ -20,6 +20,10 @@ enum Money {
         }
         return format(cents / 100, 0)
     }
+    /// The way someone would type it.
+    static func typed(_ cents: Int) -> String { String(format: "%.2f", Double(cents) / 100) }
+    /// Puts a minus in front or takes it away, because the number pad has no key for it.
+    static func flipped(_ text: String) -> String { text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text }
     /// Reads what someone typed. Nil when it isn't an amount.
     static func cents(_ text: String) -> Int? {
         let s = text.replacingOccurrences(of: "−", with: "-").filter { !"$, \u{a0}".contains($0) }

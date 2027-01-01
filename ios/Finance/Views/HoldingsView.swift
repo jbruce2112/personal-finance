@@ -19,12 +19,29 @@ struct HoldingsView: View {
                 }
             }
             if let error { Section { Text(error).foregroundStyle(Color.down) } }
-            Section {
+            // One slice says nothing.
+            let byHolding = h.byHolding, byAccount = h.byAccount, accounts = h.shownAccounts
+            if byHolding.slices.count > 1 { Section("By holding") { RingCard(ring: byHolding) } }
+            if byAccount.slices.count > 1 { Section("By account") { RingCard(ring: byAccount) } }
+            if !accounts.isEmpty {
+                Section("Accounts") { ForEach(accounts) { a in
+                    NavigationLink(value: a.account) {
+                        AmountRow(amount: Money.whole(a.cents)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.name)
+                                Text(a.note).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } }
+            }
+            Section("Every holding") {
                 if h.holdings.isEmpty { Text("No holdings yet. Import a positions file in the web app.").foregroundStyle(.secondary) }
                 ForEach(h.holdings) { x in row(x, share: Double(x.cents) / Double(max(1, h.total))) }
             }
         }
         .navigationTitle("Investments")
+        .navigationDestination(for: Account.self) { AccountView(account: $0) }
     }
 
     private func row(_ x: Holdings.Holding, share: Double) -> some View {
