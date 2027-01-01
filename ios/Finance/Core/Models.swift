@@ -38,6 +38,8 @@ struct Account: Decodable, Identifiable, Hashable {
     let asOf: String?
     /// Whether the monthly check-in asks for it. An older server leaves it out.
     let due: Bool?
+    /// Whether a closed account had a balance in the overview's time range. An older server leaves it out.
+    let inRange: Bool?
 
     static let kinds = [
         "checking": "Checking", "savings": "Savings", "cash": "Cash", "brokerage": "Brokerage", "retirement": "Retirement", "hsa": "HSA", "crypto": "Crypto",
@@ -70,6 +72,30 @@ struct Overview: Decodable {
     let why: Period?
     /// The last automatic backup didn’t work. An older server leaves it out.
     let backupFailed: Bool?
+    /// The first day in `series` that each side is known. An older server leaves it out.
+    struct Since: Decodable { let assets: String?; let debts: String? }
+    let since: Since?
+
+    /// What the chart can show.
+    enum Measure {
+        case net, assets, debts
+        var label: String {
+            switch self {
+            case .net: "Net worth"
+            case .assets: "Assets"
+            case .debts: "Debts"
+            }
+        }
+    }
+    func amount(_ m: Measure) -> Int { m.amount(net: net, assets: assets, debts: debts) }
+    /// Leaves out the days before the first debt or asset was added, because what was owed or owned then is unknown, not zero.
+    func points(_ m: Measure) -> [Point] {
+        guard m != .net, let since else { return series }
+        guard let first = m == .debts ? since.debts : since.assets else { return [] }
+        return series.filter { $0.date >= first }
+    }
+    /// The closed accounts that had a balance in the chosen time range.
+    var closedAccounts: [Account] { accounts.filter { $0.closed && $0.inRange != false } }
 
     func accounts(in g: AccountGroup) -> [Account] {
         accounts.filter { !$0.closed && $0.group == g.rawValue }.sorted { abs($0.cents ?? 0) > abs($1.cents ?? 0) }
@@ -77,6 +103,20 @@ struct Overview: Decodable {
     /// Nil when the server is too old to have the check-in.
     var dueCount: Int? { accounts.contains { $0.due != nil } ? accounts.filter { $0.due == true }.count : nil }
     func total(_ g: AccountGroup) -> Int { (byGroup[g.rawValue] ?? 0) * (g == .debt ? -1 : 1) }
+}
+
+extension Overview.Measure {
+    /// What you owe is a plain number, the way people say it.
+    func amount(net: Int, assets: Int, debts: Int) -> Int {
+        switch self {
+        case .net: net
+        case .assets: assets
+        case .debts: -debts
+        }
+    }
+}
+extension Overview.Point {
+    func amount(_ m: Overview.Measure) -> Int { m.amount(net: net, assets: assets, debts: debts) }
 }
 
 struct AccountDetail: Decodable {

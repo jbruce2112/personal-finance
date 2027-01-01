@@ -24,6 +24,13 @@ final class FinanceUITests: XCTestCase {
         sleep(1)
         picture("2 Overview")
         skipSavingPassword(wait: 1)
+        let debts = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Debts'")).firstMatch
+        XCTAssertFalse(debts.isSelected)
+        debts.tap()
+        XCTAssertTrue(debts.isSelected)
+        picture("2 Overview, debts")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Net worth'")).firstMatch.tap()
+        XCTAssertFalse(debts.isSelected)
         text("Update balances").tap()
         let savings = app.textFields["Balance of Emergency savings"]
         XCTAssertTrue(savings.waitForExistence(timeout: 10))

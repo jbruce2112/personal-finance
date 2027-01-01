@@ -19,14 +19,21 @@ function ticks(lo: number, hi: number, n = 4) {
 }
 
 export interface Point { date: string; net: number; assets: number; debts: number }
-export function NetWorthChart({ points }: { points: Point[] }) {
+export type Measure = 'net' | 'assets' | 'debts';
+export const MEASURES: Record<Measure, string> = { net: 'Net worth', assets: 'Assets', debts: 'Debts' };
+/** One of the three as people say it: what you owe is a plain number. */
+export const amount = (p: Pick<Point, Measure>, m: Measure) => (m === 'debts' ? 0 - p.debts : p[m]);
+/** `since` is the first day the measure is known. Without one, there is nothing to draw. */
+export function NetWorthChart({ points: all, measure, since }: { points: Point[]; measure: Measure; since: string | null }) {
   const [ref, w] = useWidth(), [at, setAt] = useState<number | null>(null), [table, setTable] = useState(false);
   const h = 260, L = 52, R = 14, T = 14, B = 26;
+  const points = since === null ? [] : all.filter((p) => p.date >= since), name = MEASURES[measure], rest = (Object.keys(MEASURES) as Measure[]).filter((m) => m !== measure);
+  if (!points.length) return <p className="muted pad">Add {measure === 'debts' ? 'a loan, mortgage or credit card' : 'an account'} to see {name.toLowerCase()} over time.</p>;
   if (points.length < 2) return <p className="muted pad">One day of data so far. Import a balance history, or check back after your next update, to see a trend.</p>;
   const t = (d: string) => Date.parse(d), t0 = t(points[0].date), t1 = t(points.at(-1)!.date);
-  const vals = points.map((p) => p.net), ys = ticks(Math.min(0, ...vals), Math.max(...vals, 0)), y0 = ys[0], y1 = ys.at(-1)!;
+  const vals = points.map((p) => amount(p, measure)), ys = ticks(Math.min(0, ...vals), Math.max(...vals, 0)), y0 = ys[0], y1 = ys.at(-1)!;
   const x = (d: string) => L + ((t(d) - t0) / (t1 - t0)) * (w - L - R), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
-  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.net).toFixed(1)}`).join('');
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(amount(p, measure)).toFixed(1)}`).join('');
   const span = (t1 - t0) / 864e5, nx = Math.max(2, Math.min(7, Math.floor(w / 110)));
   const xt = span > 800
     ? (() => { const a = new Date(t0).getUTCFullYear() + 1, b = new Date(t1).getUTCFullYear(), s = Math.ceil((b - a + 1) / nx) || 1; return Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => ({ d: `${a + i * s}-01-01`, l: String(a + i * s) })); })()
@@ -37,12 +44,12 @@ export function NetWorthChart({ points }: { points: Point[] }) {
     points.forEach((p, i) => { if (Math.abs(x(p.date) - px) < Math.abs(x(points[best].date) - px)) best = i; });
     setAt(best);
   };
-  const cur = at === null ? null : points[at];
+  const cur = at === null ? null : points[at] ?? null;
   return (
     <div>
       <div ref={ref} className="chart">
         {w > 0 && !table && (
-          <svg width={w} height={h} role="img" aria-label={`Net worth from ${day(points[0].date)} to ${day(points.at(-1)!.date)}, now ${money(points.at(-1)!.net)}`} tabIndex={0}
+          <svg width={w} height={h} role="img" aria-label={`${name} from ${day(points[0].date)} to ${day(points.at(-1)!.date)}, now ${money(amount(points.at(-1)!, measure))}`} tabIndex={0}
             onPointerMove={(e) => move(e.clientX, e.currentTarget)} onPointerDown={(e) => move(e.clientX, e.currentTarget)} onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
             onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(Math.max(0, Math.min(points.length - 1, (at ?? points.length - 1) + d))); } }}>
             {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
@@ -50,12 +57,12 @@ export function NetWorthChart({ points }: { points: Point[] }) {
             <path d={`${line}L${x(points.at(-1)!.date)},${y(Math.max(0, y0))}L${x(points[0].date)},${y(Math.max(0, y0))}Z`} fill="var(--main)" opacity=".1" />
             <path d={line} fill="none" stroke="var(--main)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
             {cur && <line x1={x(cur.date)} x2={x(cur.date)} y1={T} y2={h - B} className="axis" />}
-            {(() => { const p = cur ?? points.at(-1)!; return <circle cx={x(p.date)} cy={y(p.net)} r="5" fill="var(--main)" stroke="var(--surface)" strokeWidth="2" />; })()}
+            {(() => { const p = cur ?? points.at(-1)!; return <circle cx={x(p.date)} cy={y(amount(p, measure))} r="5" fill="var(--main)" stroke="var(--surface)" strokeWidth="2" />; })()}
           </svg>
         )}
         {cur && !table && (
           <div className="tip" style={{ left: Math.min(Math.max(x(cur.date), 90), w - 90) }}>
-            <span>{day(cur.date)}</span><b>{money(cur.net)}</b><span>Assets {money(cur.assets)}</span><span>Debts {money(-cur.debts)}</span>
+            <span>{day(cur.date)}</span><b>{name} {money(amount(cur, measure))}</b>{rest.map((m) => <span key={m}>{MEASURES[m]} {money(amount(cur, m))}</span>)}
           </div>
         )}
         {table && <div className="scroll"><table><thead><tr><th>Date</th><th className="n">Net worth</th><th className="n">Assets</th><th className="n">Debts</th></tr></thead><tbody>

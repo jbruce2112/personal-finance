@@ -4,6 +4,7 @@ import SwiftUI
 struct OverviewView: View {
     @Environment(Session.self) private var session
     @AppStorage("range") private var range = "1y"
+    @State private var measure = Overview.Measure.net
     static let ranges = [("1m", "1M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("5y", "5Y"), ("all", "All")]
 
     var body: some View {
@@ -27,9 +28,9 @@ struct OverviewView: View {
                         } icon: { Image(systemName: due == 0 ? "checkmark.circle" : "square.and.pencil") }
                     } }
                 }
-                Section { NetWorthCard(o: o, range: $range) }.listRowSeparator(.hidden)
+                Section { NetWorthCard(o: o, range: $range, measure: $measure) }.listRowSeparator(.hidden)
                 if let why = o.why {
-                    Section("Why it changed in \(why.name)") {
+                    Section("Why \(measure == .net ? "it" : "net worth") changed in \(why.name)") {
                         ForEach(why.parts) { PartRow(part: $0) }
                         NavigationLink("See every month") { ChangesView() }
                     }
@@ -53,7 +54,7 @@ struct OverviewView: View {
                         }
                     }
                 }
-                let closed = o.accounts.filter(\.closed)
+                let closed = o.closedAccounts
                 if !closed.isEmpty { Section { DisclosureGroup("Closed accounts") { ForEach(closed) { a in NavigationLink(value: a) { AccountRow(a: a) } } } } }
             }
         }
@@ -81,9 +82,10 @@ private struct AccountRow: View {
 private struct NetWorthCard: View {
     let o: Overview
     @Binding var range: String
+    @Binding var measure: Overview.Measure
     @State private var picked: Date?
 
-    private var points: [(date: Date, point: Overview.Point)] { o.series.compactMap { p in Day.date(p.date).map { ($0, p) } } }
+    private var points: [(date: Date, point: Overview.Point)] { o.points(measure).compactMap { p in Day.date(p.date).map { ($0, p) } } }
     private var current: Overview.Point? {
         guard let picked else { return nil }
         return points.min { abs($0.date.timeIntervalSince(picked)) < abs($1.date.timeIntervalSince(picked)) }?.point
@@ -92,47 +94,62 @@ private struct NetWorthCard: View {
     var body: some View {
         let at = current
         VStack(alignment: .leading, spacing: 10) {
-            Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net))
+            pick(.net) { Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net)) }
             HStack(spacing: 24) {
-                stat("Assets", Money.whole(at?.assets ?? o.assets))
-                stat("Debts", Money.whole(-(at?.debts ?? o.debts)))
+                pick(.assets) { stat(.assets, at) }
+                pick(.debts) { stat(.debts, at) }
             }
         }
         chart
         Picker("Time range", selection: $range) { ForEach(OverviewView.ranges, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented)
         ForEach(o.changes) { c in
             VStack(alignment: .leading, spacing: 2) {
-                AmountRow(amount: "\(c.cents < 0 ? "▼" : "▲") \(Money.signed(c.cents))\(c.pct.map { " (\(percent($0)))" } ?? "")", color: c.cents < 0 ? .down : .up) { Text(c.label) }
+                AmountRow(amount: "\(c.cents < 0 ? "▼" : "▲") \(Money.signed(c.cents))\(c.pct.map { " (\(percent($0)))" } ?? "")", color: c.cents < 0 ? .down : .up) { Text(measure == .net ? c.label : "Net worth, \(c.label.lowercased())") }
                 if c.newAccounts > 0 { Text("Includes \(c.newAccounts) account\(c.newAccounts > 1 ? "s" : "") with no balance before then").font(.footnote).foregroundStyle(.secondary) }
             }
         }
     }
 
-    private func stat(_ label: String, _ amount: String) -> some View {
-        VStack(alignment: .leading) { Text(label).font(.footnote).foregroundStyle(.secondary); Text(amount).fontWeight(.semibold).monospacedDigit() }
+    private func stat(_ m: Overview.Measure, _ at: Overview.Point?) -> some View {
+        VStack(alignment: .leading) { Text(m.label).font(.footnote).foregroundStyle(.secondary); Text(Money.whole(at?.amount(m) ?? o.amount(m))).fontWeight(.semibold).monospacedDigit() }
             .accessibilityElement(children: .combine)
+    }
+
+    /// A figure that puts itself in the chart. The one that's there is underlined.
+    private func pick<Label: View>(_ m: Overview.Measure, @ViewBuilder label: () -> Label) -> some View {
+        let main = Color.main
+        return Button { picked = nil; measure = m } label: {
+            label().padding(.vertical, 4).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Capsule().fill(measure == m ? main : .clear).frame(height: 2) }
+        }
+        // Without a style of its own, a tap anywhere in the row would press all three.
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(measure == m ? .isSelected : [])
+        .accessibilityHint("Shows \(m.label.lowercased()) in the chart")
     }
 
     @ViewBuilder private var chart: some View {
         let main = Color.main
-        if points.count < 2 {
+        if points.isEmpty {
+            Text("Nothing to show for \(measure.label.lowercased()) yet.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
+        } else if points.count < 2 {
             Text("One day of data in this range so far.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
         } else {
             Chart {
                 ForEach(points, id: \.point.id) { p in
-                    AreaMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(main.opacity(0.1))
-                    LineMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    AreaMark(x: .value("Date", p.date), y: .value(measure.label, p.point.amount(measure).dollars)).foregroundStyle(main.opacity(0.1))
+                    LineMark(x: .value("Date", p.date), y: .value(measure.label, p.point.amount(measure).dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
                 if let c = current, let d = Day.date(c.date) {
                     RuleMark(x: .value("Date", d)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1))
-                    PointMark(x: .value("Date", d), y: .value("Net worth", c.net.dollars)).foregroundStyle(main).symbolSize(70)
+                    PointMark(x: .value("Date", d), y: .value(measure.label, c.amount(measure).dollars)).foregroundStyle(main).symbolSize(70)
                 }
             }
             .scrubbing($picked)
             .chartXScale(domain: points.first!.date...points.last!.date)
             .moneyAxis()
             .frame(height: 210)
-            .accessibilityLabel("Net worth from \(Day.label(o.series.first?.date)) to \(Day.label(o.series.last?.date)), now \(Money.whole(o.net))")
+            .accessibilityLabel("\(measure.label) from \(Day.label(points.first?.point.date)) to \(Day.label(points.last?.point.date)), now \(Money.whole(o.amount(measure)))")
         }
     }
 }

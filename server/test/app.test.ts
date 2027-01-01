@@ -50,6 +50,36 @@ describe('net worth', () => {
     expect(o.series.at(-1).date).toBe(today());
     expect(o.changes.find((c: any) => c.label === 'This year')).toMatchObject({ cents: 15000, newAccounts: 1 });
   });
+  it('lists a closed account only in time ranges where it had a balance', async () => {
+    const ago = (days: number) => new Date(Date.parse(today()) - days * 864e5).toISOString().slice(0, 10);
+    const add = async (name: string, kind: string, balances: [number, number][]) => {
+      const { id } = (await call('POST', '/api/accounts', { name, kind })).body;
+      for (const [days, cents] of balances) await call('POST', `/api/accounts/${id}/balances`, { date: ago(days), cents });
+      return id;
+    };
+    await add('Bank', 'checking', [[3000, 500000], [10, 600000]]);
+    const car = await add('Car', 'loan', [[2000, -900000], [1000, -400000], [500, 0]]);
+    const never = await add('Never used', 'savings', []);
+    for (const id of [car, never]) await call('PATCH', `/api/accounts/${id}`, { closed: true });
+    const get = async (range: string) => (await call('GET', `/api/overview?range=${range}`)).body, names = (o: any) => o.accounts.filter((a: any) => a.inRange).map((a: any) => a.name);
+    expect(names(await get('1y'))).toEqual(['Bank']);
+    expect(names(await get('5y'))).toEqual(['Bank', 'Car']);
+    const all = await get('all');
+    expect(names(all)).toEqual(['Bank', 'Car', 'Never used']);
+    // Its history stays in the totals, and nothing is claimed about debts from before it.
+    expect(all.series.find((p: any) => p.date === ago(1000)).debts).toBe(-400000);
+    expect(all.since).toEqual({ assets: ago(3000), debts: ago(2000) });
+    // Paid off inside the range by a transaction: the balance at its start counts.
+    const old = await add('Old card', 'credit_card', [[700, -5000]]);
+    db.prepare("INSERT INTO transactions (account_id, date, cents, payee, source) VALUES (?, ?, 5000, 'Payment', 'test')").run(old, ago(300));
+    await call('PATCH', `/api/accounts/${old}`, { closed: true });
+    expect(names(await get('1y'))).toEqual(['Bank', 'Old card']);
+    expect(names(await get('1m'))).toEqual(['Bank']);
+  });
+  it('has no debts to show until there is one', async () => {
+    await call('POST', '/api/accounts', { name: 'Bank', kind: 'checking', cents: 100 });
+    expect((await call('GET', '/api/overview')).body.since).toEqual({ assets: today(), debts: null });
+  });
   it('does not call a year-old figure "1 month"', async () => {
     await call('POST', '/api/accounts', { name: 'Old', kind: 'savings', cents: 100, date: '2020-12-31' });
     expect((await call('GET', '/api/overview')).body.changes).toEqual([]);

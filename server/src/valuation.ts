@@ -138,6 +138,12 @@ export class Valuer {
     return !a ? null : a.cents !== undefined && t && t < a.date ? t : a.date;
   }
 
+  /** Whether the account was worth or owed anything on any day from `from` to `to`. */
+  heldAnything(l: Loaded, from: string, to: string): boolean {
+    // Between these days a value only follows prices or a loan's payments, and neither brings back one that is zero.
+    return [from, ...l.anchors.map((a) => a.date), ...l.txns.map((t) => t.date)].some((d) => d >= from && d <= to && !!this.value(l, d));
+  }
+
   /** When this account was last known for certain. */
   asOf(l: Loaded): string | null {
     if (!l.anchors.length) return null;
