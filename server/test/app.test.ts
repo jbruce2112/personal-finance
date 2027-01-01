@@ -84,6 +84,29 @@ describe('net worth', () => {
     await call('POST', '/api/accounts', { name: 'Old', kind: 'savings', cents: 100, date: '2020-12-31' });
     expect((await call('GET', '/api/overview')).body.changes).toEqual([]);
   });
+  it('says what each time range changed, and names new accounts', async () => {
+    const ago = (days: number) => new Date(Date.parse(today()) - days * 864e5).toISOString().slice(0, 10);
+    const add = async (name: string, kind: string, balances: [number, number][]) => {
+      const { id } = (await call('POST', '/api/accounts', { name, kind })).body;
+      for (const [days, cents] of balances) await call('POST', `/api/accounts/${id}/balances`, { date: ago(days), cents });
+    };
+    const get = async (range: string) => (await call('GET', `/api/overview?range=${range}`)).body.change;
+    expect(await get('1y')).toEqual({ net: null, assets: null, debts: null });
+    await add('Bank', 'checking', [[800, 100000], [370, 200000], [5, 250000]]);
+    await add('Loan', 'loan', [[370, -80000], [5, -60000]]);
+    await add('Card', 'credit_card', [[3, -10000]]);
+    const year = await get('1y');
+    expect(year.net).toMatchObject({ period: '1y', cents: 60000, pct: 0.5, added: [{ name: 'Card', cents: -10000 }] });
+    expect(year.assets).toMatchObject({ cents: 50000, pct: 0.25, added: [] });
+    // Owing less is a minus, and the new card adds to it.
+    expect(year.debts).toMatchObject({ cents: -10000, pct: -0.125, added: [{ name: 'Card', cents: 10000 }] });
+    // Nothing was entered around a month ago, so it says which day it compares with.
+    expect((await get('1m')).net).toMatchObject({ period: null, since: ago(370), cents: 60000 });
+    const all = await get('all');
+    expect(all.net).toMatchObject({ period: null, since: ago(800), cents: 80000 });
+    // Debts start at the first known one.
+    expect(all.debts).toMatchObject({ period: null, since: ago(370), cents: -10000 });
+  });
   it('rejects bad input', async () => {
     expect((await call('POST', '/api/accounts', { name: 'x', kind: 'nope' })).code).toBe(400);
     expect((await call('POST', '/api/accounts', { name: 'x', kind: 'cash', cents: 1, date: '2999-01-01' })).code).toBe(400);

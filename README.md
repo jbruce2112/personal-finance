@@ -69,6 +69,8 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 Choose **Net worth**, **Assets** or **Debts** above the chart to see that one over time. The debts line starts on the first day a debt has a balance.
 
+The line under net worth says how much the chosen one changed over the time range you pick. If there's no figure from around the start of the range, it says which day it compares with instead. An **i** beside it means accounts were added since then. Press it to see which, and how much of the change they are.
+
 An account you've paid off or closed can be marked **Closed** under **Edit account**. Give it a final balance of 0 first, or its last balance keeps counting. Its history stays in the chart, and **Closed accounts** lists it only when it had a balance in the time range you chose.
 
 ## Update balances

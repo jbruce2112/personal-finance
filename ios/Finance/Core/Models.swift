@@ -58,7 +58,27 @@ struct Account: Decodable, Identifiable, Hashable {
 
 struct Overview: Decodable {
     struct Point: Decodable, Identifiable { let date: String; let net: Int; let assets: Int; let debts: Int; var id: String { date } }
-    struct Change: Decodable, Identifiable { let label: String; let cents: Int; let pct: Double?; let newAccounts: Int; var id: String { label } }
+    struct Change: Decodable {
+        struct Added: Decodable { let name: String; let cents: Int }
+        /// The time range, or nil when there's no figure from around its start. Then `since` says what it compares with.
+        let period: String?
+        let since: String
+        /// For debts, owing more is a plus.
+        let cents: Int
+        let pct: Double?
+        /// Accounts that had no balance back then.
+        let added: [Added]
+
+        private static let periods = ["1m": "in the past month", "6m": "in the past 6 months", "ytd": "this year", "1y": "in the past year", "5y": "in the past 5 years"]
+        var when: String { period.flatMap { Self.periods[$0] } ?? "since \(Day.label(since))" }
+        /// Nil when nothing changed, to the dollar.
+        var amount: String? {
+            guard abs(cents) >= 50 else { return nil }
+            let share = pct.map { abs($0) < 0.0005 ? " (<0.1%)" : " (\(percent(abs($0))))" } ?? ""
+            return "\(cents < 0 ? "▼" : "▲") \(Money.whole(abs(cents)))\(share)"
+        }
+    }
+    struct ByMeasure: Decodable { let net: Change?; let assets: Change?; let debts: Change? }
     struct Goal: Decodable, Identifiable { let id: Int; let name: String; let cents: Int; let basis: Basis; let current: Int }
     let net: Int
     let assets: Int
@@ -66,7 +86,8 @@ struct Overview: Decodable {
     let byGroup: [String: Int]
     let accounts: [Account]
     let series: [Point]
-    let changes: [Change]
+    /// What the chosen time range changed, for each thing the chart can show. An older server leaves it out.
+    let change: ByMeasure?
     let goals: [Goal]
     /// What moved net worth in the newest month with a change. An older server leaves it out.
     let why: Period?
@@ -88,6 +109,13 @@ struct Overview: Decodable {
         }
     }
     func amount(_ m: Measure) -> Int { m.amount(net: net, assets: assets, debts: debts) }
+    func change(_ m: Measure) -> Change? {
+        switch m {
+        case .net: change?.net
+        case .assets: change?.assets
+        case .debts: change?.debts
+        }
+    }
     /// Leaves out the days before the first debt or asset was added, because what was owed or owned then is unknown, not zero.
     func points(_ m: Measure) -> [Point] {
         guard m != .net, let since else { return series }

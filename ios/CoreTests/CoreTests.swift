@@ -21,9 +21,14 @@ final class CoreTests: XCTestCase {
 
     func testOverviewMeasures() throws {
         func overview(_ extra: String, _ inRange: String) throws -> Overview {
-            try Client.decode(Data(#"{"net":700,"assets":1000,"debts":-300,"byGroup":{},"changes":[],"goals":[],"series":[{"date":"2030-01-01","net":900,"assets":900,"debts":0},{"date":"2030-02-01","net":700,"assets":1000,"debts":-300}],"accounts":[{"id":1,"name":"Car","kind":"loan","closed":true,"group":"debt","cents":0,"asOf":null\#(inRange)},{"id":2,"name":"Card","kind":"credit_card","closed":false,"group":"debt","cents":-300,"asOf":null}]\#(extra)}"#.utf8))
+            try Client.decode(Data(#"{"net":700,"assets":1000,"debts":-300,"byGroup":{},"goals":[],"series":[{"date":"2030-01-01","net":900,"assets":900,"debts":0},{"date":"2030-02-01","net":700,"assets":1000,"debts":-300}],"accounts":[{"id":1,"name":"Car","kind":"loan","closed":true,"group":"debt","cents":0,"asOf":null\#(inRange)},{"id":2,"name":"Card","kind":"credit_card","closed":false,"group":"debt","cents":-300,"asOf":null}]\#(extra)}"#.utf8))
         }
-        let o = try overview(#","since":{"assets":"2030-01-01","debts":"2030-02-01"}"#, #","inRange":false"#)
+        let o = try overview(#","since":{"assets":"2030-01-01","debts":"2030-02-01"},"change":{"net":{"period":"1y","since":"2029-02-01","cents":-20000,"pct":-0.2222,"added":[{"name":"Card","cents":-300}]},"assets":{"period":null,"since":"2030-01-01","cents":100000,"pct":0.0001,"added":[]},"debts":null}"#, #","inRange":false"#)
+        XCTAssertEqual(o.change(.net)?.amount, "▼ $200 (22.2%)")
+        XCTAssertEqual(o.change(.net)?.when, "in the past year")
+        XCTAssertEqual(o.change(.assets)?.amount, "▲ $1,000 (<0.1%)")
+        XCTAssertEqual(o.change(.assets)?.when, "since Jan 1, 2030")
+        XCTAssertNil(o.change(.debts))
         XCTAssertEqual(o.points(.net).map { $0.amount(.net) }, [900, 700])
         XCTAssertEqual(o.points(.assets).map { $0.amount(.assets) }, [900, 1000])
         XCTAssertEqual(o.points(.debts).map { $0.amount(.debts) }, [300])
@@ -32,6 +37,7 @@ final class CoreTests: XCTestCase {
         // An older server says neither, so everything shows.
         let old = try overview("", "")
         XCTAssertEqual(old.points(.debts).count, 2)
+        XCTAssertNil(old.change(.net))
         XCTAssertEqual(old.closedAccounts.map(\.id), [1])
     }
 

@@ -22,7 +22,19 @@ final class FinanceUITests: XCTestCase {
 
         XCTAssertTrue(text("Assets").waitForExistence(timeout: 20))
         sleep(1)
+        XCTAssertTrue(text("in the past year").exists)
+        let about = app.buttons["New accounts in this change"]
+        // On a slow machine the password sheet can come this late, and it takes the tap.
+        for _ in 0..<3 where !text("with no balance before then").exists {
+            skipSavingPassword(wait: 2)
+            about.tap()
+            _ = text("with no balance before then").waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(text("with no balance before then").exists)
         picture("2 Overview")
+        // Closed again, because it names an account that's looked for further down.
+        about.tap()
+        XCTAssertTrue(text("with no balance before then").waitForNonExistence(timeout: 5))
         skipSavingPassword(wait: 1)
         let debts = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Debts'")).firstMatch
         XCTAssertFalse(debts.isSelected)

@@ -11,9 +11,9 @@ const call = async (method, path, body) => {
 
 const now = new Date(), y = now.getFullYear(), iso = (d) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const months = Array.from({ length: 36 }, (_, i) => iso(new Date(y, now.getMonth() - 36 + i, 1)));
-const add = async (name, kind, value) => {
+const add = async (name, kind, value, first = 0) => {
   const { id } = await call('POST', '/accounts', { name, kind });
-  for (const [i, date] of months.entries()) await call('POST', `/accounts/${id}/balances`, { date, cents: Math.round(value(i)) * 100 });
+  for (const [i, date] of months.entries()) if (i >= first) await call('POST', `/accounts/${id}/balances`, { date, cents: Math.round(value(i)) * 100 });
   return id;
 };
 await add('Everyday checking', 'checking', (i) => 5200 + 900 * Math.sin(i));
@@ -25,7 +25,8 @@ for (const [i, date] of months.entries()) await call('PUT', `/accounts/${brokera
 const retirement = await add('401(k)', 'retirement', (i) => 110000 + 2400 * i + 6000 * Math.sin(i / 2));
 await add('House', 'property', (i) => 410000 + 900 * i);
 const mortgage = await add('Home loan', 'mortgage', (i) => -(302000 - 650 * i));
-await add('Travel card', 'credit_card', (i) => -(700 + 400 * Math.abs(Math.sin(i))));
+// New within the year, so the overview points it out.
+await add('Travel card', 'credit_card', (i) => -(700 + 400 * Math.abs(Math.sin(i))), 30);
 // Paid off more than a year ago, so only the longer time ranges list it.
 const car = await add('Car loan', 'loan', (i) => -Math.max(0, 9800 - 700 * i));
 await call('PATCH', `/accounts/${car}`, { closed: true });
