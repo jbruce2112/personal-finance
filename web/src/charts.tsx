@@ -101,8 +101,8 @@ export function Change({ name, owed, change: c }: { name?: string; owed: boolean
 }
 
 export interface Line { label: string; color: string; points: { date: string; v: number }[]; dashed?: boolean }
-/** What happened, then where a projection leads. `goals` are dashed lines. */
-export function ProjectionChart({ history, lines, goals, note }: { history: Line; lines: Line[]; goals: Line[]; note: (date: string) => string | null }) {
+/** What happened, then where a projection leads. `goals` are dashed lines. `today` puts a dot where the history has got to. */
+export function ProjectionChart({ history, lines, goals, note, today }: { history: Line; lines: Line[]; goals: Line[]; note: (date: string) => string | null; today?: boolean }) {
   const [ref, w] = useWidth(), [at, setAt] = useState<string | null>(null);
   const h = 300, L = 56, R = 14, T = 16, B = 26, all = [history, ...lines], pts = all.flatMap((l) => l.points);
   const dates = [...new Set(pts.map((p) => p.date))].sort();
@@ -116,6 +116,9 @@ export function ProjectionChart({ history, lines, goals, note }: { history: Line
   const a = new Date(t0).getUTCFullYear(), b = +dates.at(-1)!.slice(0, 4), step = Math.max(1, Math.ceil((b - a + 1) / Math.max(2, Math.floor(w / 80))));
   const move = (clientX: number, el: Element) => { const px = clientX - el.getBoundingClientRect().left; setAt(dates.reduce((m, d) => (Math.abs(x(d) - px) < Math.abs(x(m) - px) ? d : m), dates[0])); };
   const here = at === null ? [] : all.flatMap((l) => { const p = l.points.find((q) => q.date === at); return p ? [{ ...l, v: p.v }] : []; });
+  const now = today ? history.points.at(-1) : undefined;
+  // On the side of the line away from the projection, so the two don't cross the word.
+  const above = !!now && now.v > (lines[0]?.points.find((p) => p.date === now.date)?.v ?? Infinity);
   const legend = lines.length > 1 || history.points.length > 1 ? all.filter((l) => l.points.length > 1) : [];
   return (
     <div>
@@ -129,6 +132,7 @@ export function ProjectionChart({ history, lines, goals, note }: { history: Line
           {shown.map((g) => { const p = g.points.filter((q) => q.v <= y1); return <g key={g.label}><path d={path(g)} fill="none" stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 4" /><text x={x(p[0].date)} y={y(p[0].v) - 6}>{g.label}</text></g>; })}
           {[...lines].reverse().map((l) => <path key={l.label} d={path(l)} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
           {history.points.length > 1 && <path d={path(history)} fill="none" stroke={history.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+          {now && <><circle cx={x(now.date)} cy={y(now.v)} r="5" fill={history.color} stroke="var(--surface)" strokeWidth="2" /><text x={x(now.date) + (above ? 0 : 6)} y={y(now.v) + (above ? -12 : 20)} textAnchor={x(now.date) > w - 60 ? 'end' : above ? 'middle' : 'start'}>Today</text></>}
           {at && <line x1={x(at)} x2={x(at)} y1={T} y2={h - B} className="axis" />}
           {here.map((l) => <circle key={l.label} cx={x(at!)} cy={y(l.v)} r="5" fill={l.color} stroke="var(--surface)" strokeWidth="2" />)}
         </svg>}

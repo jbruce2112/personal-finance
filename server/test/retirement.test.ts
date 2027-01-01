@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { addMonths } from '../src/cash.js';
 import { openDb, setSetting, type Db } from '../src/db.js';
 import { today } from '../src/import/values.js';
 import { blankRetirement, upgradeRetirement, type Retirement } from '../src/figures.js';
@@ -144,7 +145,7 @@ describe('the retirement page', () => {
     await call('PUT', '/api/retirement', { input });
     expect((await put(true)).code).toBe(200);
     const before = await track();
-    expect(before).toMatchObject({ date: today(), age: 60, growth: 0.1, expected: 8_000_00, newAccounts: 0, history: [{ cents: 8_000_00, expected: 8_000_00 }] });
+    expect(before).toMatchObject({ date: today(), age: 60, growth: 0.1, expected: 8_000_00, newAccounts: 0, earlyUntil: addMonths(today(), 1), before: [], history: [{ cents: 8_000_00, expected: 8_000_00 }] });
     // Neither new figures nor a new balance move what was expected. A new bank account isn't an investment.
     await call('PUT', '/api/retirement', { input: { ...input, growth: 0.5 } });
     await call('POST', '/api/accounts/1/balances', { cents: 4_000_00 });
@@ -157,7 +158,12 @@ describe('the retirement page', () => {
     const on = (years: number) => `${y + years}${today().slice(4).replace('02-29', '02-28')}`, points = [{ date: on(-2), cents: 6_000_00 }, { date: on(-1), cents: 7_000_00 }, { date: on(1), cents: 10_000_00 }, { date: on(2), cents: 12_000_00 }];
     await call('POST', '/api/accounts/2/balances', { cents: 2_000_00, date: on(-2) });
     setSetting(db, 'retirementTrack', { date: on(-2), age: 60, growth: 0.1, saving: 0, inflation: 0, accounts: 3, points });
+    // Three years before is further back than the chart goes, so it starts at two with the balance held then.
+    await call('POST', '/api/accounts/2/balances', { cents: 1_000_00, date: addMonths(on(-2), -36) });
+    await call('POST', '/api/accounts/2/balances', { cents: 1_500_00, date: addMonths(on(-2), -12) });
     const later = await track();
+    expect(later.earlyUntil).toBeNull();
+    expect(later.before).toEqual([{ date: addMonths(on(-2), -24), cents: 1_000_00 }, { date: addMonths(on(-2), -12), cents: 1_500_00 }]);
     expect(Math.abs(later.expected - 8_500_00)).toBeLessThan(5_00);
     expect(later.ahead).toEqual([points[2]]);
     expect(later.history[0]).toMatchObject({ date: on(-2), cents: 2_000_00, expected: 6_000_00 });
