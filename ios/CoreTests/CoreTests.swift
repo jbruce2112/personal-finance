@@ -205,6 +205,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(saved.saved, 2)
         XCTAssertEqual(saved.net - saved.before, 100)
 
+        XCTAssertEqual(home.paidOff, false)
+        let _: Done = try await c.send("POST", "/accounts/\(home.id)/balances", body: NewBalance(cents: 0, date: Day.iso(.now)))
+        d = try await c.send("GET", "/accounts/\(home.id)")
+        XCTAssertEqual(d.account.paidOff, true)
+        XCTAssertFalse(d.account.closed)
+        let _: Done = try await c.send("PATCH", "/accounts/\(home.id)", body: CloseAccount())
+        d = try await c.send("GET", "/accounts/\(home.id)")
+        XCTAssertTrue(d.account.closed)
+
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
         do { _ = try await Client(server: URL(string: "http://127.0.0.1:9")!).data("GET", "/session"); XCTFail("no server") } catch let p as Problem { XCTAssertEqual(p.kind, .offline) }

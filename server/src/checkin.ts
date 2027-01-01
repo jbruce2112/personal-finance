@@ -10,7 +10,9 @@ import { Valuer, type PositionRow } from './valuation.js';
  */
 export const dueAfter = (a: { kind: Kind; loan?: unknown }) => (KINDS[a.kind] === 'property' || a.loan ? 180 : 28);
 const older = (d: string, days: number) => Date.parse(today()) - Date.parse(d) >= days * 864e5;
-export const isDue = (a: { kind: Kind; closed: boolean; asOf: string | null; loan?: unknown }) => !a.closed && (!a.asOf || older(a.asOf, dueAfter(a)));
+/** A loan ends when it reaches 0, so there is nothing left to ask about. A credit card at 0 is usually still in use. */
+export const isPaidOff = (a: { kind: Kind; cents: number | null }) => (a.kind === 'loan' || a.kind === 'mortgage') && a.cents === 0;
+export const isDue = (a: { kind: Kind; closed: boolean; cents: number | null; asOf: string | null; loan?: unknown }) => !a.closed && !isPaidOff(a) && (!a.asOf || older(a.asOf, dueAfter(a)));
 
 interface Summary { id: number; name: string; kind: Kind; closed: boolean; group: string; cents: number | null; asOf: string | null; due: boolean; hasPositions: boolean }
 type Row = Valuer['accounts'][number];

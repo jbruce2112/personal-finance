@@ -11,7 +11,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
 import { changeRoutes, latestChange } from './changes.js';
-import { checkinRoutes, isDue } from './checkin.js';
+import { checkinRoutes, isDue, isPaidOff } from './checkin.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
@@ -111,7 +111,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   };
   const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => {
     const a = { ...l.account, closed: !!l.account.closed, group: KINDS[l.account.kind], cents: v.value(l, d), asOf: asOf(v, l), hasPositions: !!v.positions(l, d) };
-    return { ...a, due: isDue(a) };
+    return { ...a, due: isDue(a), paidOff: isPaidOff(a) };
   };
   const back = (d: string, months: number) => {
     const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 - months, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();

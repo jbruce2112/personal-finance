@@ -58,6 +58,25 @@ it('saves nothing when one of them can’t be saved', async () => {
 });
 
 it('leaves a loan alone while it pays itself down', () => {
-  const a = { kind: 'mortgage', closed: false, asOf: ago(30) } as const, loan = { rate: 0.05, payment: 190000, day: 1 };
+  const a = { kind: 'mortgage', closed: false, cents: -100, asOf: ago(30) } as const, loan = { rate: 0.05, payment: 190000, day: 1 };
   expect([isDue(a), isDue({ ...a, loan }), isDue({ ...a, loan, asOf: null })]).toEqual([true, false, true]);
+});
+
+it('stops asking about a loan that is paid off, but not about a card at 0', async () => {
+  const car = await add('Old car loan', 'loan', 0, 400);
+  await add('Old mortgage', 'mortgage', 0, 400);
+  await add('New loan', 'loan');
+  await add('Card', 'credit_card', 0, 40);
+  expect(await due()).toEqual(['New loan', 'Card']);
+  const paidOff = async () => (await call('GET', '/api/overview')).accounts.filter((a: any) => a.paidOff).map((a: any) => a.name);
+  expect(await paidOff()).toEqual(['Old car loan', 'Old mortgage']);
+  expect(await call('GET', `/api/accounts/${car}`)).toMatchObject({ paidOff: true, closed: false });
+  // Closing it, as both apps do, leaves the rest of the account alone.
+  await call('PATCH', `/api/accounts/${car}`, { closed: true });
+  expect(await call('GET', `/api/accounts/${car}`)).toMatchObject({ name: 'Old car loan', kind: 'loan', closed: true, cents: 0 });
+  // Owing something again brings the question back.
+  await call('POST', `/api/accounts/${car}/balances`, { cents: -5000, date: ago(40) });
+  await call('DELETE', `/api/balances/${(db.prepare('SELECT id FROM balances WHERE account_id = ? ORDER BY date').get(car) as { id: number }).id}`);
+  await call('PATCH', `/api/accounts/${car}`, { closed: false });
+  expect(await due()).toEqual(['Old car loan', 'New loan', 'Card']);
 });
