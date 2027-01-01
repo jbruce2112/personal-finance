@@ -18,7 +18,8 @@ export const Notice = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | '
 export const LoadError = ({ error, retry, children }: { error: string; retry: () => void; children?: ReactNode }) => <Notice tone="bad">{error} <button className="link" onClick={retry}>Try again</button>{children}</Notice>;
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  // Opening it puts the focus on ✕, unless a field asks for it.
+  useEffect(() => { ref.current?.showModal(); ref.current?.querySelector<HTMLElement>('[data-first]')?.focus(); }, []);
   return <dialog ref={ref} onClose={onClose} aria-label={title}><header><h2>{title}</h2><button className="icon" aria-label="Close" onClick={() => ref.current?.close()}>✕</button></header>{children}</dialog>;
 }
 /** Runs an async submit once at a time and shows what went wrong. */
@@ -35,4 +36,18 @@ export function Confirm({ label, sure, onConfirm }: { label: string; sure: strin
 /** One line that says what a value is, and opens to change it. */
 export function Fold({ label, note, value, open, onToggle, children }: { label: string; note?: ReactNode; value?: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
   return <div className="fold"><button type="button" aria-expanded={open} onClick={onToggle}><span><b>{label}</b>{note && <small className="muted">{note}</small>}</span><strong>{value}</strong><i aria-hidden="true">›</i></button>{open && <div>{children}</div>}</div>;
+}
+/** A button that opens a short list of others. It closes on a click elsewhere, on Escape, and once one is chosen, except for a Confirm, which takes two clicks. */
+export function Menu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null), close = () => { if (ref.current) ref.current.open = false; };
+  useEffect(() => {
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    addEventListener('pointerdown', away); addEventListener('focusin', away);
+    return () => { removeEventListener('pointerdown', away); removeEventListener('focusin', away); };
+  }, []);
+  return (
+    <details className="menu" ref={ref} onKeyDown={(e) => { if (e.key === 'Escape' && ref.current?.open) { close(); ref.current.querySelector('summary')?.focus(); } }}>
+      <summary className="button">{label}</summary><div onClick={(e) => { if (!(e.target as Element).closest('.link, .danger')) close(); }}>{children}</div>
+    </details>
+  );
 }

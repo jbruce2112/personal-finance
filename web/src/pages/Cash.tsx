@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { CashChart, YearsChart } from '../charts';
 import { dropDate } from '../drop';
 import { api, day, money, pct, price, qty, signed, toCents, todayIso, useApi } from '../lib';
-import { Card, Confirm, Dialog, Field, Form, LoadError, Notice } from '../ui';
+import { Card, Confirm, Dialog, Field, Form, LoadError, Menu, Notice } from '../ui';
 import { ProjectDialog } from './Projects';
 
 const short = (iso: string) => new Date(iso + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -10,7 +10,7 @@ const dollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).to
 const amount = (s: string, what = 'an amount') => { const c = toCents(s); if (c === null) throw new Error(`Enter ${what} in dollars.`); return c; };
 const share = (s: string, what: string) => { const n = Number(s.replace(/[%\s]/g, '')); if (!s.trim() || !(n >= 0 && n <= 100)) throw new Error(`Enter ${what} as a percentage, from 0 to 100.`); return Math.round(n * 1e6) / 1e8; };
 const percent = (x: number) => String(Math.round(x * 1e8) / 1e6);
-type Open = { is: 'event'; event?: any; fill?: any } | { is: 'loan' } | { is: 'project'; project?: any } | { is: 'settings' } | { is: 'price'; symbol: string } | null;
+type Open = { is: 'real' } | { is: 'event'; event?: any; fill?: any } | { is: 'loan' } | { is: 'project'; project?: any } | { is: 'settings' } | { is: 'price'; symbol: string } | null;
 
 export function CashPage() {
   const [drop, setDrop] = useState(0), { data, error, reload } = useApi('/cash'), what = useApi(drop ? `/cash?drop=${drop}` : null);
@@ -64,7 +64,9 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
   // A double click asks for one year, not two.
   const addYear = (e: MouseEvent) => { if (e.detail > 1) return; api('/cash/years', 'POST', { year: last + 1 }).then((r) => { setErr(''); reload(); setPick(r.year); }, (x) => setErr(x.message)); };
   const count = data.events.filter((x: any) => +x.date.slice(0, 4) === last).length;
-  const dropYear = async () => { await api(`/cash/years/${last}`, 'DELETE'); setErr(''); setPick(last - 1); reload(); };
+  const dropYear = async () => { await api(`/cash/years/${last}`, 'DELETE'); setErr(''); if (pick === last || last - 1 === first) setPick(last - 1); reload(); };
+  // Real balances can't be in the future, so a later year shows this one's. There are none before the plan starts.
+  const real = data.years.filter((q: any) => q.year <= Math.min(year ?? thisYear, thisYear)).at(-1);
   const vest = data.stocks.map((s: any) => s.symbol).join(' and ');
   const buttons = (
     <div className="row what"><span id="what-if">What if {vest} is</span><div className="seg" role="group" aria-labelledby="what-if">
@@ -72,17 +74,22 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
   );
   return (
     <>
+      <header className="top"><h1 className="page">Cash plan</h1><div className="row">
+        {real && <button className="primary" onClick={() => setOpen({ is: 'real' })}>Enter real balance</button>}<button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button>
+        <button onClick={() => setOpen({ is: 'settings' })}>Plan settings</button>
+        <Menu label="More"><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} />{last > first && last > thisYear && <Confirm label={`Remove ${last}`} sure={count ? `Remove ${last} and its ${count} ${count === 1 ? 'event' : 'events'}` : `Really remove ${last}`} onConfirm={dropYear} />}</Menu>
+      </div></header>
       {err && <Notice tone="bad">{err}</Notice>}{whatError && <Notice tone="bad">{whatError}</Notice>}
       {data.stocks.filter((s: any) => s.price === null).map((s: any) => <Notice key={s.key} tone="warn">There is no price for {s.symbol} yet, so its vests count as $0. <button className="link" onClick={() => setOpen({ is: 'price', symbol: s.symbol })}>Enter a price</button></Notice>)}
       <Card>
         <div className="seg" role="group" aria-label="Year">{data.years.map((q: any) => <button key={q.year} aria-pressed={q.year === year} onClick={() => setPick(q.year)}>{q.year}</button>)}{first !== last && <button aria-pressed={pick === 'all'} onClick={() => setPick('all')}>All years</button>}<button onClick={addYear} title={`Copies ${last}’s events, except projects and loan payments`}>+ {last + 1}</button></div>
-        {y ? <YearTop y={y} base={what ? data.years.find((q: any) => q.year === year) : null} data={data} /> : <AllTop r={shown} loan={data.settings.loan} />}
+        {y ? <YearTop onSee={() => setOpen({ is: 'real' })} y={y} base={what ? data.years.find((q: any) => q.year === year) : null} data={data} /> : <AllTop r={shown} loan={data.settings.loan} />}
         {data.stocks.length > 0 && buttons}
       </Card>
-      {y ? <><Events key={year} y={y} data={data} setOpen={setOpen} reload={reload} /><Checks y={y} checks={data.checks.filter((c: any) => +c.date.slice(0, 4) === year)} data={data} reload={reload} setOpen={setOpen} /></> : <YearTable r={shown} loan={data.settings.loan} pick={setPick} />}
+      {y ? <Events key={year} y={y} data={data} setOpen={setOpen} reload={reload} /> : <YearTable r={shown} loan={data.settings.loan} pick={setPick} />}
       <Projects data={data} setOpen={setOpen} />
-      <div className="row"><button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button><button onClick={() => setOpen({ is: 'settings' })}>Plan settings</button><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} />{year === last && last > first && last > thisYear && <Confirm label={`Remove ${last}`} sure={count ? `Remove ${last} and its ${count} ${count === 1 ? 'event' : 'events'}` : `Really remove ${last}`} onConfirm={dropYear} />}</div>
       {open?.is === 'event' && <EventDialog data={data} year={year ?? thisYear} event={open.event} fill={open.fill} close={close} saved={saved} />}
+      {open?.is === 'real' && real && <Dialog title="Compare with your real balance" onClose={close}><Checks year={real.year} data={data} reload={reload} setOpen={setOpen} /></Dialog>}
       {open?.is === 'loan' && <LoanDialog loan={data.settings.loan} close={close} saved={saved} />}
       {open?.is === 'project' && <ProjectDialog project={open.project} close={close} saved={saved} />}
       {open?.is === 'settings' && <SettingsDialog data={data} year={year ?? last} close={close} saved={saved} />}
@@ -97,7 +104,8 @@ const events = (n: number) => `${n} ${n === 1 ? 'event' : 'events'}`;
 const underNote = (u: any, cushion: number) => (u.today ? `Below your ${money(cushion)} cushion today${u.count > 1 ? `, and after ${events(u.count - 1)} still to come` : ''}.` : `Below your ${money(cushion)} cushion after ${events(u.count)}, first on ${short(u.first)}.`);
 const gap = (y: any) => { const left = y.target.cents - y.end; return left > 0 ? `${y.target.name} costs ${money(y.target.cents)}, which is ${money(left)} more than ${y.year} ends with.` : `${y.year} ends with enough for ${y.target.name}, with ${money(-left)} to spare.`; };
 
-function YearTop({ y, base, data }: any) {
+function YearTop({ y, base, data, onSee }: any) {
+  const mine = data.checks.filter((c: any) => c.of === 'fund' && +c.date.slice(0, 4) === y.year), off = mine.reduce((s: number, c: any) => s + c.cents - c.planned, 0);
   const low = lowOf(y), cushion = data.settings.cushion, steps = (q: any) => q.rows.map((r: any) => ({ date: r.date, v: r.balance })), loan = data.settings.loan;
   return (
     <>
@@ -106,6 +114,7 @@ function YearTop({ y, base, data }: any) {
       <CashChart year={y.year} steps={steps(y)} ghost={base ? steps(base) : null} low={{ date: low.date, v: low.cents }} cushion={cushion} />
       {y.year >= +data.today.slice(0, 4) && cushion > 0 && (y.under ? <Notice tone="bad">{underNote(y.under, cushion)}</Notice> : <Notice tone="good">Stays above your {money(cushion)} cushion{y.ahead ? ' for the rest of the year' : ' all year'}.</Notice>)}
       {y.target && <Notice>{gap(y)}</Notice>}
+      {off !== 0 && <p className="sofar">So far you have <b>{money(Math.abs(off))} {off < 0 ? 'less' : 'more'}</b> than the events add up to. <button className="link" onClick={onSee}>See each comparison</button></p>}
     </>
   );
 }
@@ -204,23 +213,24 @@ function Events({ y, data, setOpen, reload }: any) {
   );
 }
 
-function Checks({ y, checks, data, reload, setOpen }: any) {
-  const now = data.today, last = `${y.year}-12-31`, [date, setDate] = useState(last < now ? last : now), [cents, setCents] = useState(''), [of, setOf] = useState<'fund' | 'loan'>('fund');
-  if (`${y.year}-01-01` > now) return null;
+function Checks({ year, data, reload, setOpen }: any) {
+  const now = data.today, last = `${year}-12-31`, [date, setDate] = useState(last < now ? last : now), [cents, setCents] = useState(''), [of, setOf] = useState<'fund' | 'loan'>('fund');
+  // The list follows the date, so a balance from another year shows up once it's saved.
+  const byYear = (n: number) => data.years.find((q: any) => q.year === n), y = byYear(+date.slice(0, 4)) ?? byYear(year), checks = data.checks.filter((c: any) => +c.date.slice(0, 4) === y.year);
   const said = of === 'fund' ? y.rows.filter((r: any) => r.date <= date).at(-1)?.balance : y.rows.filter((r: any) => r.date <= date).at(-1)?.loan;
   const fund = checks.filter((c: any) => c.of === 'fund'), off = fund.reduce((s: number, c: any) => s + c.cents - c.planned, 0), worst = fund.reduce((m: any, c: any) => (Math.abs(c.cents - c.planned) > Math.abs((m?.cents ?? 0) - (m?.planned ?? 0)) ? c : m), null);
   return (
-    <Card title="Compare with your real balance">
+    <>
       {fund.length > 0 && off !== 0 && <p>So far you have <b>{money(Math.abs(off))} {off < 0 ? 'less' : 'more'}</b> than the events add up to.{fund.length > 1 && worst && ` The biggest gap is ${money(Math.abs(worst.cents - worst.planned))} on ${short(worst.date)}.`}</p>}
       <Form submit="Save balance" onSubmit={async () => { await api('/cash/checks', 'POST', { date, of, cents: amount(cents, 'the balance') }); setCents(''); reload(); }}>
         <div className="row bottom">{data.settings.loan && <Field label="Balance of"><select value={of} onChange={(e) => setOf(e.target.value as 'fund')}><option value="fund">{y.main}</option><option value="loan">{data.settings.loan.name}</option></select></Field>}
-          <Field label="At the end of"><input type="date" required max={now} value={date} onChange={(e) => setDate(e.target.value)} /></Field><Field label="Real balance"><input inputMode="decimal" required placeholder={said == null ? undefined : `Plan says ${money(said)}`} value={cents} onChange={(e) => setCents(e.target.value)} /></Field></div>
+          <Field label="At the end of"><input type="date" required max={now} value={date} onChange={(e) => setDate(e.target.value)} /></Field><Field label="Real balance"><input data-first inputMode="decimal" required placeholder={said == null ? undefined : `Plan says ${money(said)}`} value={cents} onChange={(e) => setCents(e.target.value)} /></Field></div>
       </Form>
       {checks.length > 0 && <div className="scroll"><table className="cash"><thead><tr><th>Date</th><th>Balance of</th><th className="n">Plan said</th><th className="n">Real balance</th><th className="n">Difference</th><th /></tr></thead>
         <tbody>{checks.map((c: any) => { const d = c.cents - (c.planned ?? c.cents); return <tr key={c.id}><td className="nowrap">{short(c.date)}</td><td>{c.of === 'loan' ? data.settings.loan?.name ?? 'Loan' : y.main}</td><td className="n">{money(c.planned)}</td><td className="n"><b>{money(c.cents)}</b></td><td className={`n ${c.of === 'fund' && Math.abs(d) >= 100000 ? 'bad-text' : ''}`}>{signed(d)}</td>
           <td className="n">{c.of === 'fund' && Math.abs(d) >= 100000 && <><button className="link" onClick={() => setOpen({ is: 'event', fill: { date: c.date, cents: d } })}>Add what’s missing</button>{' · '}</>}<Confirm label="Delete" sure="Really delete" onConfirm={async () => { await api(`/cash/checks/${c.id}`, 'DELETE'); reload(); }} /></td></tr>; })}</tbody></table></div>}
       <p className="muted small">After each one, the running balance continues from the real figure.</p>
-    </Card>
+    </>
   );
 }
 

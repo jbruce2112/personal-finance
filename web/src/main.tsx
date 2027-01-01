@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, savedColor, showColor } from './lib';
 import { AccountPage } from './pages/Account';
@@ -33,26 +33,25 @@ function SignIn({ setup, done }: { setup: boolean; done: () => void }) {
   );
 }
 
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+const GEAR = 'M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6M10.3 3h3.4l.5 2.6l1.9 1.1l2.5-.9l1.7 2.9l-2 1.8v2.9l2 1.8l-1.7 2.9l-2.5-.9l-1.9 1.1l-.5 2.7h-3.4l-.5-2.7l-1.9-1.1l-2.5.9l-1.7-2.9l2-1.8v-2.9l-2-1.8l1.7-2.9l2.5.9l1.9-1.1z';
+const ICONS: Record<string, string> = { '/': 'M3 17l6-6l4 4l8-9M15 6h6v6', '/holdings': 'M12 3v9h9A9 9 0 1 1 12 3M16 3.9A9 9 0 0 1 20.1 8H16z', '/retirement': 'M12 3v2M12 5a9 8 0 0 1 9 8H3a9 8 0 0 1 9-8M12 13v5.5a2 2 0 0 0 4 0', '/cash': 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', '/projects': 'M4 20h16M6 20V10l6-5l6 5v10M10 20v-5h4v5' };
 function App() {
   const [s, setS] = useState<{ setup: boolean; authed: boolean } | null>(null), [err, setErr] = useState(''), path = useHash();
   const load = () => { api('/session').then((x) => { setS(x); setErr(''); }, (e) => setErr(e.message)); };
   useEffect(() => { load(); addEventListener('signed-out', load); return () => removeEventListener('signed-out', load); }, []);
-  // On a phone the menu is wider than the screen, so bring the current page into view.
-  const menu = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const m = menu.current, on = m?.querySelector<HTMLElement>('[aria-current]');
-    if (m && on) m.scrollLeft = on.offsetLeft - (m.clientWidth - on.offsetWidth) / 2;
-  }, [path, s?.authed]);
   // Another device may have changed it.
   useEffect(() => { if (s?.authed) api('/settings').then((x) => showColor(x.color), () => {}); }, [s?.authed]);
   if (err) return <main><Notice tone="bad">{err} <button className="link" onClick={load}>Try again</button></Notice></main>;
   if (!s) return null;
   if (!s.authed) return <SignIn setup={s.setup} done={load} />;
-  const nav = [['/', 'Overview'], ['/retirement', 'Retirement'], ['/cash', 'Cash plan'], ['/projects', 'Projects'], ['/holdings', 'Investments'], ['/import', 'Import'], ['/settings', 'Settings']];
+  const nav = [['/', 'Overview'], ['/holdings', 'Investments'], ['/retirement', 'Retirement'], ['/cash', 'Cash plan'], ['/projects', 'Projects']];
   const acct = /^\/(account|holdings)\/(\d+)/.exec(path), at = acct?.[1] === 'holdings' ? '/holdings' : '/';
   return (
     <>
-      <nav aria-label="Main" ref={menu}>{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (acct && h === at) || (['/checkin', '/changes'].includes(path) && h === '/') ? 'page' : undefined}>{l}</a>)}</nav>
+      {/* On a phone, the page's name and the gear are on top and the menu is at the bottom. */}
+      <div className="topbar"><b>{path === '/settings' ? 'Settings' : path === '/import' ? 'Import' : nav.find(([h]) => path === h || (acct && h === at))?.[1] ?? 'Overview'}</b><a className="gear" href="#/settings" aria-label="Settings"><Icon d={GEAR} /></a></div>
+      <nav aria-label="Main">{nav.map(([h, l]) => <a key={h} href={`#${h}`} aria-current={path === h || (acct && h === at) || (['/checkin', '/changes', '/import'].includes(path) && h === '/') ? 'page' : undefined}><Icon d={ICONS[h]} />{l}</a>)}<a className="gear" href="#/settings" aria-label="Settings" aria-current={path === '/settings' ? 'page' : undefined}><Icon d={GEAR} /></a></nav>
       <main>{acct ? <AccountPage key={acct[2]} id={+acct[2]} back={at} /> : path === '/checkin' ? <CheckinPage /> : path === '/changes' ? <ChangesPage /> : path === '/retirement' ? <RetirementPage /> : path === '/cash' ? <CashPage /> : path === '/projects' ? <ProjectsPage /> : path === '/holdings' ? <HoldingsPage /> : path === '/import' ? <ImportPage /> : path === '/settings' ? <SettingsPage /> : <Overview />}</main>
     </>
   );

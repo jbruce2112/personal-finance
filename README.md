@@ -41,7 +41,7 @@ The app serves plain HTTP, so use it on a network you trust. To reach it from ou
 
 ## Get data in
 
-Go to **Import** and drop in one or more files. Nothing is saved until you've reviewed it, and any import can be undone. Rows that a later import also contained are kept.
+Press **Import** beside **Add account** on the **Overview** and drop in one or more files. Nothing is saved until you've reviewed it, and any import can be undone. Rows that a later import also contained are kept.
 
 | Format | Notes |
 | --- | --- |
@@ -128,11 +128,11 @@ Changes show straight away and are kept only when you save. **Save to a file** w
 - **Moving an event.** Drag it by the handle in front of its date, or focus the handle and use the arrow keys and Enter. It keeps its day of the month in the nearest month that fits where you drop it, or takes the closest day that does. The line shows the new date before you let go, and **Undo** puts it back. Loan payments follow the loan's own schedule, so they don't move.
 - **Stock vests** follow stock splits, and use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
-- **Compare with your real balance.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was. A real loan balance gets its own line, too.
+- **Enter real balance**, at the top of the page, takes what an account really held at the end of a day. The plan continues from there and shows how far off it was. A real loan balance gets its own line, too.
 - **Projects** lists projects and costs. A project's event always uses its cost from the list.
 - **Saving for.** In **Plan settings**, a year can save for a project. Once that project is done or has a date by then, its cost is in the balance and the target goes away.
-- **+ next year** copies the last year's events, except projects and extra loan payments. **Remove** takes the last year off again, with its events, if it hasn't started.
-- **Save to a file** and **Load a cash plan file** move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
+- **+ next year** copies the last year's events, except projects and extra loan payments. **Remove**, under **More**, takes the last year off again, with its events, if it hasn't started.
+- **Save to a file** and **Load a cash plan file**, under **More**, move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
 
 It's a projection of one fund you name, so it isn't tied to an account and doesn't change your net worth.
 
@@ -172,7 +172,7 @@ The server saves copies in `/data/backups` by itself, and checks that each one o
 - **Every day**, keeping the newest 14 as `finance-<date>.db`.
 - **Before an update that changes the database**, keeping the newest 5 as `before-upgrade-<date>-v<version>.db`. If that copy can't be saved, the app doesn't start and the database is left as it was; `docker compose logs` has the reason.
 
-If a daily copy fails, the **Overview** page says so. **Settings** lists the copies and can download any of them. They share a disk with the app, so a download kept elsewhere is what helps if the disk fails.
+If a daily copy fails, the **Overview** page says so. **Settings**, behind the gear, lists the copies and can download any of them. They share a disk with the app, so a download kept elsewhere is what helps if the disk fails.
 
 To restore one of the saved copies, list them and put its name in `BACKUP`:
 

@@ -38,7 +38,7 @@ export function Overview() {
         </Card>
       </div>
       <section className="accounts">
-        <header><h2>Accounts</h2><div className="row"><a className="button" href="#/checkin">Update balances</a><button onClick={() => setAdding(true)}>Add account</button></div></header>
+        <header><h2>Accounts</h2><div className="row"><a className="button" href="#/checkin">Update balances</a><a className="button" href="#/import">Import</a><button onClick={() => setAdding(true)}>Add account</button></div></header>
         {GROUPS.map((g) => {
           const list = open.filter((a: any) => a.group === g.id).sort((a: any, b: any) => Math.abs(b.cents ?? 0) - Math.abs(a.cents ?? 0));
           return list.length > 0 && <Card key={g.id} className="group"><h3><i style={{ background: g.color }} />{g.label}<span>{money(isDebt(list[0].kind) ? -o.byGroup.debt : o.byGroup[g.id])}</span></h3>
