@@ -69,7 +69,7 @@ A holdings file replaces the account's holdings as of its date. Earlier lists ar
 
 The **Overview** says when accounts need an update. **Update balances** lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.
 
-- **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that keeps itself up to date isn't asked for.
+- **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that keeps itself up to date isn't asked for, and neither is a loan or mortgage that has reached 0. Open one of those and press **Mark as closed** to take it off the list of debts. A credit card at 0 is still asked for.
 - **No change** fills in the last balance.
 - **Investments listed by holding** follow their prices, so they need no balance. Tick **Same holdings** if you haven't bought or sold anything, or edit the list.
 

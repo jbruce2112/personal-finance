@@ -4,6 +4,7 @@ struct AccountView: View {
     let account: Account
     @Environment(Session.self) private var session
     @State private var adding = false
+    @State private var closing = false
     @State private var deleting: AccountDetail.Balance?
     @State private var error: String?
 
@@ -11,9 +12,14 @@ struct AccountView: View {
         Loaded<AccountDetail, _>(path: "/accounts/\(account.id)") { d in
             let a = d.account, sign = a.isDebt ? -1 : 1
             Section {
-                Hero(title: a.isDebt ? "Amount you owe" : a.kindLabel + (a.closed ? " · closed" : ""), amount: Money.exact(a.shown))
+                Hero(title: (a.isDebt ? "Amount you owe" : a.kindLabel) + (a.closed ? " · closed" : ""), amount: Money.exact(a.shown))
                 Text(a.asOf == nil ? "No balance yet" : "As of \(Day.label(a.asOf))").foregroundStyle(.secondary)
                 Button("Update balance", systemImage: "plus") { adding = true }
+            }
+            if a.paidOff == true && !a.closed {
+                Section { Button("Mark as closed", systemImage: "checkmark.circle", action: close).disabled(closing) } header: { Text("Paid off") } footer: {
+                    Text("You owe nothing here, so the app no longer asks for its balance. Closing it takes it off your list of debts. Its history stays in your charts, and you can reopen it in the web app.")
+                }
             }
             if let next = d.outlook?.next {
                 Section {
@@ -62,6 +68,14 @@ struct AccountView: View {
             }
         }
         .alert("That didn’t work", isPresented: .init(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+
+    private func close() {
+        closing = true
+        Task {
+            do { _ = try await session.run { try await $0.data("PATCH", "/accounts/\(account.id)", body: CloseAccount()) }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription }
+            closing = false
+        }
     }
 }
 

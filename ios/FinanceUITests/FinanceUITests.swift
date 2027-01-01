@@ -71,6 +71,24 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(text("$432.10").waitForExistence(timeout: 10))
         picture("5 Account")
 
+        // Paying off a loan offers to close it.
+        app.navigationBars.buttons["Overview"].tap()
+        let loan = text("Home loan")
+        for _ in 0..<6 where !loan.exists || loan.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        loan.tap()
+        XCTAssertTrue(text("Next payment").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Mark as closed"].exists)
+        app.buttons["Update balance"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap(); amount.typeText("0")
+        app.buttons["Save"].tap()
+        let close = app.buttons["Mark as closed"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        picture("5a Paid off")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text("closed").exists)
+
         app.tabBars.buttons["Retirement"].tap()
         XCTAssertTrue(text("your goal").waitForExistence(timeout: 10))
         sleep(1)

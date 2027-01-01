@@ -31,6 +31,8 @@ struct Account: Decodable, Identifiable, Hashable {
     let name: String
     let kind: String
     let closed: Bool
+    /// A loan or mortgage that has reached 0. An older server leaves it out.
+    let paidOff: Bool?
     let group: String
     let cents: Int?
     let asOf: String?
@@ -132,6 +134,7 @@ struct Holdings: Decodable {
 }
 
 struct NewBalance: Encodable { let cents: Int; let date: String }
+struct CloseAccount: Encodable { let closed = true }
 /// Every open account, for typing a month's balances in one go.
 struct Checkin: Decodable {
     struct Item: Decodable, Identifiable, Equatable {

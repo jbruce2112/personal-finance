@@ -28,7 +28,8 @@ export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
         <div className="scroll"><table><thead><tr><th>Date</th><th>Description</th><th className="n">Amount</th></tr></thead><tbody>{a.transactions.map((t: any) => <tr key={t.id}><td className="nowrap">{day(t.date)}</td><td>{t.payee}{(t.category || t.memo) && <small className="muted block">{[t.category, t.memo].filter(Boolean).join(' · ')}</small>}</td><td className="n">{money(t.cents, true)}</td></tr>)}</tbody></table></div>
         {a.transactionCount > 100 && <div className="row end"><button disabled={!offset} onClick={() => setOffset(offset - 100)}>Newer</button><button disabled={offset + 100 >= a.transactionCount} onClick={() => setOffset(offset + 100)}>Older</button></div>}</Card>}
       {a.kind === 'property' && !a.closed && <HousePrices a={a} onChoose={() => setOpen('area')} reload={reload} />}
-      {['loan', 'mortgage'].includes(a.kind) && !a.closed && <PayDown a={a} onSet={() => setOpen('loan')} reload={reload} />}
+      {a.paidOff && !a.closed && <PaidOff a={a} reload={reload} />}
+      {['loan', 'mortgage'].includes(a.kind) && !a.closed && (!a.paidOff || a.loan) && <PayDown a={a} onSet={() => setOpen('loan')} reload={reload} />}
       {a.balances.length > 0 && <Card title={a.loan ? 'Balances you entered' : a.follows ? 'Values you entered' : 'Balance history'}><div className="scroll"><table><thead><tr><th>Date</th><th className="n">{isDebt(a.kind) ? 'Owed' : 'Balance'}</th><th></th></tr></thead><tbody>{a.balances.map((b: any) => <tr key={b.id}><td>{day(b.date)}</td><td className="n">{money(b.cents * sign, true)}</td><td className="n"><button className="link" aria-label={`Edit the balance of ${day(b.date)}`} onClick={() => setFixing(b)}>Edit</button>{' · '}<Confirm label="Delete" sure="Delete this balance?" onConfirm={() => api(`/balances/${b.id}`, 'DELETE').then(reload)} /></td></tr>)}</tbody></table></div></Card>}
       {open === 'balance' && <AddBalance a={a} sign={sign} onClose={close} onDone={done} />}
       {fixing && <AddBalance a={a} sign={sign} old={fixing} onClose={close} onDone={done} />}
@@ -67,11 +68,20 @@ function ChooseArea({ a, onClose, onDone }: any) {
   </Form>}</Dialog>;
 }
 
+function PaidOff({ a, reload }: any) {
+  const [error, setError] = useState('');
+  return <Card title="Paid off">
+    <p>You owe nothing here, so the app no longer asks for its balance. Mark it as closed to take it off your list of debts. Its history stays in your charts, and you can reopen it under “Edit account”.</p>
+    {error && <Notice tone="bad">{error}</Notice>}
+    <button onClick={() => api(`/accounts/${a.id}`, 'PATCH', { closed: true }).then(reload).catch((e) => setError(e.message))}>Mark as closed</button>
+  </Card>;
+}
+
 function PayDown({ a, onSet, reload }: any) {
   const t = a.loan, { next, payoff } = a.outlook ?? {}, from = a.balances[0];
   return <Card title="Monthly payments">
     {t ? <>
-      {a.cents === 0 ? <p>By this estimate, the loan is paid off. Check it against your last statement, then mark the account closed under “Edit account”.</p> : <p>This balance goes down by itself on day {t.day} of each month, from a {money(t.payment, true)} payment at {pct(t.rate, 3).replace(/\.?0+%$/, '%')} interest.{from ? <> It starts from the {money(-from.cents, true)} you entered for {day(from.date)}.</> : ' Enter a balance to give it a starting point.'}</p>}
+      {a.cents === 0 ? <p>By this estimate, the loan is paid off. Check it against your last statement.</p> : <p>This balance goes down by itself on day {t.day} of each month, from a {money(t.payment, true)} payment at {pct(t.rate, 3).replace(/\.?0+%$/, '%')} interest.{from ? <> It starts from the {money(-from.cents, true)} you entered for {day(from.date)}.</> : ' Enter a balance to give it a starting point.'}</p>}
       {next && <dl className="stats"><div><dt>Next payment, {day(next.date)}</dt><dd>{money(next.principal, true)} off the loan</dd><dd className="muted small">{money(next.interest, true)} interest</dd></div>{payoff && <div><dt>Paid off</dt><dd>{new Date(`${payoff}T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</dd></div>}</dl>}
       {next && !payoff && <Notice tone="warn">The payment doesn’t cover the interest, so this loan isn’t going down. Check the rate and the payment.</Notice>}
       <p className="muted">It’s an estimate. When a statement arrives, enter its balance and the payments carry on from there.</p>
