@@ -11,7 +11,6 @@ extension Color {
     static let c1 = Color(0x257DE0, 0x338CED)
     static let c2 = Color(0xF47230, 0xE76624)
     static let c3 = Color(0x00B894, 0x00A888)
-    static let track = Color(0xCCE3FD, 0x0E3D7E)
     static let up = Color(0x006C10, 0x4FCE63)
     static let down = Color(0xB3262A, 0xF08A8A)
 }
@@ -93,10 +92,11 @@ struct AmountRow<Label: View>: View {
 struct Meter: View {
     let value: Double
     var body: some View {
+        let main = Color.main
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.track)
-                Capsule().fill(Color.c1).frame(width: g.size.width * min(1, max(0, value)))
+                Capsule().fill(main.opacity(0.25))
+                Capsule().fill(main).frame(width: g.size.width * min(1, max(0, value)))
             }
         }
         .frame(height: 8)

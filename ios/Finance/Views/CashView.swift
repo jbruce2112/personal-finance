@@ -51,7 +51,7 @@ private struct CashCard: View {
     }
 
     var body: some View {
-        let low = y.lowest, cushion = d.settings.cushion
+        let low = y.lowest, cushion = d.settings.cushion, main = Color.main
         let first = Day.date("\(y.year)-01-01")!, last = Day.date("\(y.year)-12-31")!
         let at = picked.map { p in y.rows.last { $0.date <= Day.iso(p) } ?? y.rows[0] }
 
@@ -66,7 +66,7 @@ private struct CashCard: View {
         }
         Chart {
             if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
-            ForEach(points) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd).foregroundStyle(Color.c1).lineStyle(.init(lineWidth: 2)) }
+            ForEach(points) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd).foregroundStyle(main).lineStyle(.init(lineWidth: 2)) }
             if let x = Day.date(low.date) { PointMark(x: .value("Date", x), y: .value("Balance", low.cents.dollars)).foregroundStyle(Color.c2).symbolSize(80) }
             if let picked { RuleMark(x: .value("Date", picked)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1)) }
         }
@@ -84,7 +84,7 @@ private struct CashCard: View {
         }
         if let t = y.target {
             let left = t.cents - y.end
-            note(left > 0 ? "\(t.name) costs \(Money.whole(t.cents)), which is \(Money.whole(left)) more than \(String(y.year)) ends with." : "\(String(y.year)) ends with enough for \(t.name), with \(Money.whole(-left)) to spare.", "flag.fill", .c1)
+            note(left > 0 ? "\(t.name) costs \(Money.whole(t.cents)), which is \(Money.whole(left)) more than \(String(y.year)) ends with." : "\(String(y.year)) ends with enough for \(t.name), with \(Money.whole(-left)) to spare.", "flag.fill", main)
         }
         if let p = d.payoff, let loan = d.settings.loan, p.hasPrefix(String(y.year)) { note("\(loan.name) is paid off on \(Day.label(p)).", "checkmark.circle.fill", .up) }
     }

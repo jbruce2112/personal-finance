@@ -337,13 +337,15 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   app.decorate('refreshIfEnabled', async () => { if (getSetting(db, 'quotes', false)) await refresh(); });
 
   // ---- Settings ----
-  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), lastBackup: getSetting(db, 'lastBackup', null), plans: (db.prepare('SELECT count(*) n FROM scenarios').get() as { n: number }).n }));
+  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), color: getSetting(db, 'color', 'blue'), lastBackup: getSetting(db, 'lastBackup', null), plans: (db.prepare('SELECT count(*) n FROM scenarios').get() as { n: number }).n }));
   app.put('/api/settings', body({
     quotes: { type: 'boolean' },
     birthYear: { type: ['integer', 'null'], minimum: 1900, maximum: 2100 },
+    // The web app's style.css and the iPhone app's Look.swift hold the shades.
+    color: { type: 'string', enum: ['blue', 'teal', 'green', 'purple', 'pink'] },
   }), async (req) => {
     const b = req.body as any;
-    for (const k of ['quotes', 'birthYear']) if (b[k] !== undefined) setSetting(db, k, b[k]);
+    for (const k of ['quotes', 'birthYear', 'color']) if (b[k] !== undefined) setSetting(db, k, b[k]);
     return { ok: true };
   });
   app.get('/api/backup', async (_req, reply) => {
