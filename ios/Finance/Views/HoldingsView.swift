@@ -24,7 +24,7 @@ struct HoldingsView: View {
                 ForEach(h.holdings) { x in row(x, share: Double(x.cents) / Double(max(1, h.total))) }
             }
         }
-        .navigationTitle("Holdings")
+        .navigationTitle("Investments")
     }
 
     private func row(_ x: Holdings.Holding, share: Double) -> some View {

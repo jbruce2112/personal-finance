@@ -12,7 +12,7 @@ const PARTS = {
   added: { label: 'Money added', down: 'Money spent or taken out', color: 'var(--c3)', note: 'Cash that came in, less what went out, and investments you bought, less what you sold.' },
   debt: { label: 'Debt paid off', down: 'New debt', color: 'var(--c2)', note: 'How much less you owe. The payments came out of your cash, so they lower the money added.' },
   market: { label: 'Market moves', down: 'Market moves', color: 'var(--c1)', note: 'Price changes of what you hold, and house prices for a home that follows them.' },
-  unknown: { label: 'Can’t tell', down: 'Can’t tell', color: 'var(--unsure)', note: 'Only a new total was entered here, so a gain and money you put in look the same. For an investment account, list its holdings and later changes are split.' },
+  unknown: { label: 'Gain or deposit', down: 'Loss or withdrawal', color: 'var(--unsure)', note: 'Only a new total was entered here, so a gain and money you put in look the same, and so do a loss and money you took out. For an investment account, list its holdings and later changes are split.' },
   tracked: { label: 'Newly tracked accounts', down: 'Newly tracked accounts', color: 'var(--line)', note: 'The first balance of an account. You had it before; the app just didn’t know about it.' },
 };
 const nameOf = (p: Part) => (p.cents < 0 ? PARTS[p.id].down : PARTS[p.id].label);
@@ -25,7 +25,7 @@ const Items = ({ items, from }: { items: Item[]; from: string }) => <ul classNam
 /** The parts of one period's change. `full` also says what each one means and what's in it. */
 export function WhyList({ period, full }: { period: Period; full?: boolean }) {
   return <ul className="why">{period.parts.map((p) => <li key={p.id}>
-    <div className="head"><i style={{ background: PARTS[p.id].color }} /><span>{nameOf(p)}{!full && p.id === 'unknown' && <small className="muted block">A gain, or money you put in. Only a new total was entered.</small>}</span><b>{signed(p.cents)}</b></div>
+    <div className="head"><i style={{ background: PARTS[p.id].color }} /><span>{nameOf(p)}{!full && p.id === 'unknown' && <small className="muted block">{p.cents < 0 ? 'A loss, or money you took out.' : 'A gain, or money you put in.'} Only a new total was entered.</small>}</span><b>{signed(p.cents)}</b></div>
     {full && <><p className="muted small">{PARTS[p.id].note}</p><Items items={p.items.slice(0, 6)} from={period.from} />
       {p.items.length > 6 && <details><summary>{p.items.length - 6} more</summary><Items items={p.items.slice(6)} from={period.from} /></details>}</>}
   </li>)}</ul>;

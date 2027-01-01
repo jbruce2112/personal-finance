@@ -24,7 +24,7 @@ export function HoldingsPage() {
   const refresh = async () => { setBusy(true); setMsg(''); try { await api('/prices/refresh', 'POST', {}); reload(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); } };
   return (
     <>
-      <Card title="Holdings" action={<div className="row end-row">{quotes.enabled ? <button onClick={refresh} disabled={busy}>{busy ? 'Updating…' : 'Update prices'}</button> : <a href="#/settings">Turn on automatic prices</a>}{addTo.length > 0 && <button onClick={() => setAdding(true)}>Add a holding</button>}</div>}>
+      <Card title="Investments" action={<div className="row end-row">{quotes.enabled ? <button onClick={refresh} disabled={busy}>{busy ? 'Updating…' : 'Update prices'}</button> : <a href="#/settings">Turn on automatic prices</a>}{addTo.length > 0 && <button onClick={() => setAdding(true)}>Add a holding</button>}</div>}>
         <p className="big">{money(total)}</p>
         {quotes.enabled && quotes.last && <p className="muted">Prices updated {new Date(quotes.last.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.</p>}
         {msg && <Notice tone="bad">{msg}</Notice>}
@@ -37,8 +37,8 @@ export function HoldingsPage() {
         <ul className="bars">{hs.map((h: any) => <li key={h.key}>
           <div className="bar-head"><span><b>{h.symbol || h.name}</b>{h.symbol && h.name && <small className="muted"> {h.name}</small>}</span><span><b>{money(h.cents)}</b> <span className="muted">{pct(h.cents / (total || 1))}</span></span></div>
           <div className="bar"><i style={{ width: `${Math.max(0, h.cents / max) * 100}%` }} /></div>
-          <div className="bar-foot muted"><span>{h.key === 'CASH' ? 'Cash' : <>{qty(h.quantity)} × {price(h.price)}{h.priceDate && `, priced ${day(h.priceDate)}`}</>} · {places(h).map((a, i) => <span key={a.id}>{i > 0 && ', '}<a href={`#/holdings/${a.id}`}>{a.name}</a></span>)}{h.costKnown && h.costCents > 0 && <> · {h.cents >= h.costCents ? 'gain' : 'loss'} {money(Math.abs(h.cents - h.costCents))}</>}</span>
-            <span className="acts">{h.key !== 'CASH' && <button className="link small" onClick={() => setEdit(h)}>{h.proxy ? `Follows ${h.proxy.symbol}` : h.quoteSymbol ? `Quote: ${h.quoteSymbol}` : 'Priced by hand'}</button>}<button className="link small" aria-label={`Edit ${h.symbol || h.name}`} onClick={() => setAmounts(h)}>Edit</button></span></div></li>)}</ul>
+          <div className="bar-foot muted"><span>{h.key === 'CASH' ? 'Cash' : <>{qty(h.quantity)} × {price(h.price)}{h.priceDate && `, priced ${day(h.priceDate)}`}</>} · {places(h).map((a, i) => <span key={a.id}>{i > 0 && ', '}<a href={`#/holdings/${a.id}`}>{a.name}</a></span>)}{h.costKnown && h.costCents > 0 && <> · {h.cents >= h.costCents ? 'gain' : 'loss'} {money(Math.abs(h.cents - h.costCents))}</>}{priceNote(h)}</span>
+            <span className="acts">{h.key !== 'CASH' && <button className="link small" aria-label={`Change price source of ${h.symbol || h.name}`} onClick={() => setEdit(h)}>Change price source</button>}<button className="link small" aria-label={`Edit ${h.symbol || h.name}`} onClick={() => setAmounts(h)}>Edit</button></span></div></li>)}</ul>
         {unlistedCents !== 0 && <p className="muted">Includes {money(unlistedCents)} in accounts that only have a total balance.</p>}
       </Card>}
       {amounts && <EditAmounts h={amounts} onClose={() => setAmounts(null)} onDone={() => { setAmounts(null); reload(); }} />}
@@ -47,6 +47,9 @@ export function HoldingsPage() {
     </>
   );
 }
+
+/** Where a price comes from, when that isn't simply its own ticker. */
+const priceNote = (h: any) => (h.key === 'CASH' ? '' : h.proxy ? ` · price follows ${h.proxy.symbol}` : !h.quoteSymbol ? ' · price entered by hand' : h.quoteSymbol !== h.symbol ? ` · price of ${h.quoteSymbol}` : '');
 
 const number = (s: string) => { const n = Number(s.replace(/[$,\s]/g, '')); return s.trim() && Number.isFinite(n) ? n : null; };
 

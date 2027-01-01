@@ -16,14 +16,14 @@ struct Period: Decodable, Identifiable {
         let items: [Item]
         /// Nil for one that only a newer server knows.
         var kind: Kind? { Kind(rawValue: id) }
-        var label: String { cents < 0 && kind == .added ? "Money spent or taken out" : cents < 0 && kind == .debt ? "New debt" : series }
+        var label: String { cents < 0 && kind == .added ? "Money spent or taken out" : cents < 0 && kind == .debt ? "New debt" : cents < 0 && kind == .unknown ? "Loss or withdrawal" : series }
         /// Its name in a chart, where the sign is on the axis.
         var series: String {
             switch kind {
             case .added: "Money added"
             case .debt: "Debt paid off"
             case .market: "Market moves"
-            case .unknown: "Can’t tell"
+            case .unknown: "Gain or deposit"
             case .tracked: "Newly tracked accounts"
             case nil: "Other"
             }
@@ -33,7 +33,7 @@ struct Period: Decodable, Identifiable {
             case .added: "Cash that came in, less what went out, and investments you bought, less what you sold."
             case .debt: "How much less you owe. The payments came out of your cash, so they lower the money added."
             case .market: "Price changes of what you hold, and house prices for a home that follows them."
-            case .unknown: "Only a new total was entered here, so a gain and money you put in look the same. For an investment account, list its holdings in the web app and later changes are split."
+            case .unknown: "Only a new total was entered here, so a gain and money you put in look the same, and so do a loss and money you took out. For an investment account, list its holdings in the web app and later changes are split."
             case .tracked: "The first balance of an account. You had it before; the app just didn’t know about it."
             case nil: "Update this app to see what this is."
             }

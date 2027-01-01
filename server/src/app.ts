@@ -199,6 +199,17 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(a.id, notFuture(b.date ?? today()), b.cents);
     return { ok: true };
   });
+  /** A corrected balance is the person's own, so undoing the import it came from leaves it. It's entered anew, because the last one entered for a day is the one that counts. */
+  app.put('/api/balances/:id', body({ cents, date }, ['cents', 'date']), async (req) => {
+    const id = Number((req.params as any).id), b = req.body as any, old = db.prepare('SELECT account_id FROM balances WHERE id = ?').get(id) as { account_id: number } | undefined;
+    if (!old) throw new HttpError(404, 'That balance no longer exists.');
+    notFuture(b.date);
+    db.transaction(() => {
+      db.prepare('DELETE FROM balances WHERE id = ?').run(id);
+      db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(old.account_id, b.date, b.cents);
+    })();
+    return { ok: true };
+  });
   app.delete('/api/balances/:id', async (req) => { db.prepare('DELETE FROM balances WHERE id = ?').run(Number((req.params as any).id)); return { ok: true }; });
   /** Saves the whole list of holdings, as of today by default. Earlier lists stay as history. */
   app.put('/api/accounts/:id/positions', body({

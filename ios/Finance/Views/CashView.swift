@@ -16,11 +16,11 @@ struct CashView: View {
                 Section {
                     AmountRow(amount: Money.whole(y.start)) { Text("Starts at") }
                     AmountRow(amount: Money.whole(y.end)) { Text("Ends at") }
-                    AmountRow(amount: Money.whole(y.saved)) { Text("Total saved") }
+                    AmountRow(amount: Money.whole(y.saved)) { Text("Total money in") }
                     if let side = y.side { AmountRow(amount: Money.whole(y.sideEnd)) { Text(side) } }
                     if let loan = d.settings.loan, let owed = y.loanEnd, y.loanStart != 0 { AmountRow(amount: owed == 0 ? "Paid off" : Money.whole(owed)) { Text("\(loan.name) at the end") } }
                     // Real balances can't be in the future.
-                    if "\(y.year)-01-01" <= d.today { Button("Enter a real balance", systemImage: "plus") { entering = y } }
+                    if "\(y.year)-01-01" <= d.today { Button("Compare with your real balance", systemImage: "plus") { entering = y } }
                 }
                 Section {
                     ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: r.balance < d.settings.cushion) }
@@ -61,7 +61,7 @@ private struct CashCard: View {
                 Text("After \(at.name)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             } else {
                 Hero(title: "Lowest point \(y.ahead == nil ? "in" : "left in") \(String(y.year))", amount: Money.whole(low.cents))
-                Text("\(Day.label(low.date))\(low.name.isEmpty ? "" : low.name == "Initial" ? ", at the start" : ", after \(low.name)")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(Day.label(low.date))\(low.name.isEmpty ? "" : ["Starting balance", "Initial"].contains(low.name) ? ", at the start" : ", after \(low.name)")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         Chart {

@@ -27,8 +27,8 @@ struct MainView: View {
         TabView {
             NavigationStack { OverviewView() }.tabItem { Label("Overview", systemImage: "chart.line.uptrend.xyaxis") }
             NavigationStack { RetirementView() }.tabItem { Label("Retirement", systemImage: "beach.umbrella") }
-            NavigationStack { CashView() }.tabItem { Label("Cash", systemImage: "calendar") }
-            NavigationStack { HoldingsView() }.tabItem { Label("Holdings", systemImage: "chart.pie") }
+            NavigationStack { CashView() }.tabItem { Label("Cash plan", systemImage: "calendar") }
+            NavigationStack { HoldingsView() }.tabItem { Label("Investments", systemImage: "chart.pie") }
         }
     }
 }

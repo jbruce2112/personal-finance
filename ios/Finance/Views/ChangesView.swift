@@ -88,7 +88,7 @@ private struct ChangesChart: View {
     private func short(_ id: String) -> String { id.count == 4 ? id : String(Day.month("\(id)-15").prefix(3)) }
 
     var body: some View {
-        let parts = periods.flatMap(\.charted), names = ["Money added", "Debt paid off", "Market moves", "Can’t tell", "Other"].filter { n in parts.contains { $0.series == n } }
+        let parts = periods.flatMap(\.charted), names = ["Money added", "Debt paid off", "Market moves", "Gain or deposit", "Other"].filter { n in parts.contains { $0.series == n } }
         VStack(alignment: .leading, spacing: 8) {
             Chart {
                 ForEach(periods) { p in

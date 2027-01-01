@@ -58,15 +58,16 @@ What the importer does for you:
 - **The same transaction from two formats** is flagged as a possible duplicate and left out unless you tick it.
 - **A running balance**, when the file has one, is checked against the amounts and then used to set the account balance.
 - **Unreadable rows are listed**, never dropped silently.
-- **Column fixes and sign choices are remembered** for the next file with the same headers.
+- **Column fixes are remembered** for the next file with the same headers, and so is swapping money in and out.
+- **It asks before adding an account** that looks like one you have, and warns when a debt goes into something you own or two lines go into one account.
 
 - **Plans aren't records.** Workbook tabs named as plans, budgets or forecasts are left out unless you tick them, and rows dated in the future are never imported.
 
-A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history. You can also edit by hand: on the **Holdings** page, **Edit** changes how much each account holds, or removes it, and **Add a holding** adds one. Changes count from today. Open an account there to see its own breakdown.
+A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history. You can also edit by hand: on the **Investments** page, **Edit** changes how much each account holds, or removes it, and **Add a holding** adds one. Changes count from today. Open an account there to see its own breakdown.
 
-## Monthly check-in
+## Update balances
 
-The **Overview** says when accounts need an update. **Check in**, or **Update balances** any time, lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.
+The **Overview** says when accounts need an update. **Update balances** lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.
 
 - **When it asks:** 28 days after the last figure, and 180 days for homes, vehicles and other property. An account that keeps itself up to date isn't asked for.
 - **No change** fills in the last balance.
@@ -88,7 +89,7 @@ The **Overview** splits the latest month's change. **See every month** has twelv
 - **Money added** is the change in your cash, plus holdings you bought less those you sold, at the price on the day the list changed. Reinvested dividends and employer money count here too, because a list of holdings doesn't say where shares came from.
 - **Debt paid off** is how much less you owe. The payment also left your cash, so paying a card from checking adds up to nothing.
 - **Market moves** are price changes of your holdings, and the house price index for a home that follows it.
-- **Can't tell** is a new total typed over an old one, for an investment account without a list of holdings, or for a home or vehicle. A gain and a deposit look the same there. List an account's holdings and later changes are split.
+- **Gain or deposit**, or **Loss or withdrawal**, is a new total typed over an old one, for an investment account without a list of holdings, or for a home or vehicle. The two look the same there. List an account's holdings and later changes are split.
 - **Newly tracked accounts** are first balances. The chart leaves them out.
 
 A change counts on the day it was entered.
@@ -116,9 +117,9 @@ Changes show straight away and are kept only when you save. **Save to a file** w
 - **Same day.** Money in counts first, then loan payments, then money out.
 - **Stock vests** follow stock splits, and use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
-- **Real balances.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was. A real loan balance gets its own line, too.
-- **Milestones** lists projects and costs. A project's event always uses its cost from the list.
-- **Saving for.** In the page's settings, a year can save for a project. Once that project is done or has a date by then, its cost is in the balance and the target goes away.
+- **Compare with your real balance.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was. A real loan balance gets its own line, too.
+- **Projects** lists projects and costs. A project's event always uses its cost from the list.
+- **Saving for.** In **Plan settings**, a year can save for a project. Once that project is done or has a date by then, its cost is in the balance and the target goes away.
 - **+ next year** copies the last year's events, except projects and extra loan payments. **Remove** takes the last year off again, with its events, if it hasn't started.
 - **Save to a file** and **Load a cash plan file** move the whole plan. Loading replaces it, all or nothing. A plan file holds your real figures, so keep it out of this repository.
 
@@ -135,7 +136,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## iPhone app
 
-`ios` holds a native app for iOS 18 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can do the monthly check-in, add balances and update prices. Imports, retirement figures and account details stay in the web app.
+`ios` holds a native app for iOS 18 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can update balances and prices. Imports, retirement figures and account details stay in the web app.
 
 To install it you need a Mac with Xcode 26 or later:
 

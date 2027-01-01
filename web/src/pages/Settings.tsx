@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type Color, COLORS, day, showColor, useApi } from '../lib';
+import { api, type Color, COLORS, day, dropKept, showColor, useApi } from '../lib';
 import { Card, Field, Form, LoadError, Notice } from '../ui';
 
 export function SettingsPage() {
@@ -19,7 +19,7 @@ function Inner({ s, reload }: any) {
         <p className="muted">This sends the ticker symbols you hold, and nothing else, to Yahoo Finance. Quantities, balances and account names stay on your server. It’s an unofficial source that can stop working; the last known prices are kept if it does.</p>{err && <Notice tone="bad">{err}</Notice>}</Card>
       <Backups />
       {s.plans > 0 && <Card title="Old plans"><p>The Plan page is gone, but your {s.plans === 1 ? 'saved plan is' : `${s.plans} saved plans are`} still in the database.</p><a className="button" href="/api/plans/export" download>Save them to a file</a></Card>}
-      <Card title="Session"><button onClick={async () => { await api('/logout', 'POST', {}); location.hash = '/'; dispatchEvent(new Event('signed-out')); }}>Sign out</button></Card>
+      <Card title="Session"><button onClick={async () => { await api('/logout', 'POST', {}); dropKept(); location.hash = '/'; dispatchEvent(new Event('signed-out')); }}>Sign out</button></Card>
     </>
   );
 }

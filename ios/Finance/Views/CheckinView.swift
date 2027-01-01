@@ -50,7 +50,7 @@ struct CheckinView: View {
         }
         .toolbar { ToolbarItemGroup(placement: .keyboard) { keys } }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Monthly check-in")
+        .navigationTitle("Update balances")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
     }

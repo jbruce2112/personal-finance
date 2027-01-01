@@ -20,7 +20,14 @@ export interface Preview {
   id: number; filename: string; format: string;
   previously: string | null;
   sections: (Pick<SectionResult, 'name' | 'signature' | 'kind' | 'editable' | 'headers' | 'sample' | 'mapping' | 'dateOrder' | 'positionsDate' | 'issues' | 'warnings'> & { index: number; skipped: boolean; remembered: boolean })[];
-  accounts: { hint: string; linkKey: string; target: Target; remembered: boolean; sign: SignMode; signReason: string | null; hasTransactions: boolean; counts: Record<string, number> }[];
+  accounts: {
+    hint: string; linkKey: string; target: Target; remembered: boolean; sign: SignMode; signReason: string | null; flipped: boolean; hasTransactions: boolean; counts: Record<string, number>;
+    /** A debt whose bank gave its balance as a positive number, so only the person knows whether it's owed. */
+    credit: boolean;
+    /** Accounts this could be, when it would otherwise become a new one that counts the same money twice. */
+    similar: { id: number; name: string }[];
+    warnings: string[];
+  }[];
   transactions: PreviewTxn[];
   /** Rows here that are already stored, so undoing the import that added them can keep them. */
   shared: { txns: number[]; balances: number[] };
@@ -41,8 +48,9 @@ const isGeneric = (hint: string) => normText(hint).split(' ').every((w) => GENER
 
 const compact = (s: string) => normText(s).replace(/ /g, '');
 
-export function guessKind(hint: string, fallback: Kind): Kind {
-  const h = ` ${normText(hint)} `;
+export function guessKind<T = Kind>(hint: string, fallback: T): Kind | T {
+  // "Credit Union Checking" and "Discover Savings" aren't cards.
+  const h = ` ${normText(hint).replace(/\b(credit union|debit card)\b/g, ' ')} `, bank = /saving|checking|chequing|money market/.test(h);
   const rules: [RegExp, Kind][] = [
     [/mortgage/, 'mortgage'], [/\b(heloc|loan|student|auto loan)\b/, 'loan'],
     [/\b(credit|visa|mastercard|amex|discover|card)\b/, 'credit_card'],
@@ -51,7 +59,25 @@ export function guessKind(hint: string, fallback: Kind): Kind {
     [/saving|money market|\bcd\b/, 'savings'], [/checking|chequing/, 'checking'],
     [/\b(home|house|condo|property|real estate)\b/, 'property'], [/\b(car|vehicle|truck)\b/, 'vehicle'],
   ];
-  return rules.find(([r]) => r.test(h))?.[1] ?? fallback;
+  return rules.find(([r, k]) => r.test(h) && !(k === 'credit_card' && bank))?.[1] ?? fallback;
+}
+
+/** Whether a name says debt or not, or null when it doesn't say. */
+function saysDebt(hint: string): boolean | null {
+  const k = guessKind<null>(hint, null);
+  return k && isDebt(k);
+}
+
+/** The words that tell one account from another, and its number apart from them: "Chase1234 Activity" is "chase" and "1234". */
+function nameParts(s: string) {
+  const all = normText(s).replace(/\b(\p{L}{3,})(\d{3,})\b/gu, '$1 $2').split(' ').filter((w) => w && !GENERIC.has(w));
+  return { words: new Set(all.filter((w) => !/^\d+$/.test(w))), numbers: new Set(all.filter((w) => /^\d{3,}$/.test(w))) };
+}
+/** One name has every word of the other, and their numbers don't disagree. */
+function sameAccount(a: string, b: string): boolean {
+  const x = nameParts(a), y = nameParts(b), [less, more] = x.words.size < y.words.size ? [x.words, y.words] : [y.words, x.words];
+  if (!less.size || ![...less].every((w) => more.has(w))) return false;
+  return !x.numbers.size || !y.numbers.size || [...x.numbers].some((n) => y.numbers.has(n));
 }
 
 /** "Chase1234_Activity20261230 (1).csv" -> "Chase1234 Activity", so next month's download is recognized. */
@@ -84,7 +110,7 @@ function signs(txns: Txn[], kind: Kind, signKnown: boolean, mode: SignMode, befo
       flip = (best.rel === -1) !== flipBal;
       const newest = txns.reduce((m, t) => (t.date > m ? t.date : m), '');
       if (last.date === newest) closing = { date: last.date, cents: flipBal ? -last.balance! : last.balance! };
-      if (flip) reason = 'Signs were flipped to agree with the running balance.';
+      if (flip) reason = 'Money in and out were swapped to agree with the running balance.';
       if (mode !== 'auto') flip = mode === 'flipped';
       return { flip, reason: mode === 'auto' ? reason : null, closing, badBalance, sure: true };
     }
@@ -93,7 +119,7 @@ function signs(txns: Txn[], kind: Kind, signKnown: boolean, mode: SignMode, befo
   const ups = txns.filter((t) => t.cents > 0).length, sure = !signKnown && debt && (ups > txns.length * 0.6 || ups < txns.length * 0.4);
   if (!signKnown && debt && before) {
     flip = before === 'flipped';
-    if (flip) reason = 'Signs were flipped, as in the last file like this one.';
+    if (flip) reason = 'Money in and out were swapped, as in the last file like this one.';
   } else if (!signKnown && debt && txns.length && ups > txns.length * 0.6) {
     flip = true;
     reason = 'Most rows are positive, which on a card means purchases, so they were read as money spent.';
@@ -145,7 +171,7 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
     results.push({ ...r, skipped, remembered });
   });
 
-  if (plans.length) warnings.push(`${plans.length === 1 ? 'One tab looks' : `${plans.length} tabs look`} like plans, not account records, so ${plans.length === 1 ? 'it was' : 'they were'} left out: ${plans.join(', ')}. Use the Plan page for projections. To import one anyway, tick it under “How the file was read”.`);
+  if (plans.length) warnings.push(`${plans.length === 1 ? 'One tab looks' : `${plans.length} tabs look`} like plans, not account records, so ${plans.length === 1 ? 'it was' : 'they were'} left out: ${plans.join(', ')}. To plan ahead, use the Cash plan page. To import one anyway, tick it under “How the file was read”.`);
 
   const live = results.filter((r) => !r.skipped);
   const hints = new Map<string, { kind: Kind; series: boolean; source: string; generic: boolean }>();
@@ -158,8 +184,8 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
     }
   }
 
-  const existing = db.prepare('SELECT id, name, kind FROM accounts').all() as { id: number; name: string; kind: Kind }[];
-  const target = new Map<string, Target>(), kindOf = new Map<string, Kind>(), remembered = new Set<string>();
+  const existing = db.prepare('SELECT id, name, kind, closed FROM accounts').all() as { id: number; name: string; kind: Kind; closed: number }[];
+  const target = new Map<string, Target>(), kindOf = new Map<string, Kind>(), remembered = new Set<string>(), fresh = new Set<string>();
   const linkOf = db.prepare('SELECT account_id FROM account_links WHERE hint = ?');
   /** Whether an account's files so far had this layout. Unknown counts as yes. */
   const sameLayout = (id: number, source: string) => {
@@ -177,7 +203,7 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
       if (link) { t = { accountId: link.account_id }; remembered.add(hint); }
       else if (named.length === 1) t = { accountId: named[0].id };
       else if (series && (/^(total|%|sum|net|age)\b/i.test(hint) || guessKind(hint, 'other_asset') === 'other_asset')) t = { skip: true };
-      else t = { create: { name: hint, kind } };
+      else { t = { create: { name: hint, kind } }; fresh.add(hint); }
     }
     if (generic && remembered.has(hint)) warnings.push(`The file name doesn’t say which account this is. Check that it belongs in ${existing.find((a) => a.id === (t as { accountId: number }).accountId)!.name}.`);
     target.set(hint, t);
@@ -185,6 +211,12 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
   }
   /** Two names in the file can point at one account, so duplicates are counted per account. */
   const acctKey = (hint: string) => { const t = target.get(hint)!; return 'accountId' in t ? `#${t.accountId}` : 'create' in t ? `+${compact(t.create.name)}` : ''; };
+  const taken = new Set([...target.keys()].map(acctKey));
+  const similarTo = (hint: string) => {
+    if (!fresh.has(hint)) return [];
+    const said = live.find((r) => r.kinds[hint])?.kinds[hint], held = live.some((r) => r.positions.some((x) => x.hint === hint)), g = said ?? guessKind<null>(hint, null) ?? (held ? 'brokerage' : null);
+    return existing.filter((a) => !a.closed && !taken.has(`#${a.id}`) && (!g || KINDS[g as Kind] === KINDS[a.kind]) && sameAccount(a.name, hint)).map(({ id, name }) => ({ id, name })).slice(0, 4);
+  };
   const include = new Set(opts.include), exclude = new Set(opts.exclude);
   const pick = (key: string, dflt: boolean) => (exclude.has(key) ? false : include.has(key) ? true : dflt);
 
@@ -201,7 +233,7 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
   type Old = { id: number; date: string; cents: number; payee: string; fitid: string | null; source: string; used?: boolean };
   const oldTxns = new Map<string, Old[]>();
   const signChoice = new Set<string>();
-  const signInfo = new Map<string, { mode: SignMode; reason: string | null }>();
+  const signInfo = new Map<string, { mode: SignMode; reason: string | null; flip: boolean }>();
 
   results.forEach((r, si) => {
     if (r.skipped) return;
@@ -218,7 +250,7 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
       const s = signs(list, kindOf.get(hint)!, r.signKnown, mode, opts.signs?.[hint] === 'auto' && saved?.chosen ? undefined : saved?.mode);
       if (mode !== 'auto' || s.sure) out.signs.push({ hint, source, mode: s.flip ? 'flipped' : 'normal', chosen: mode !== 'auto', forget: false });
       else if (opts.signs?.[hint] === 'auto' && saved?.chosen) out.signs.push({ hint, source, mode: 'normal', chosen: false, forget: true });
-      signInfo.set(hint, { mode, reason: s.reason });
+      signInfo.set(hint, { mode, reason: s.reason, flip: s.flip });
       if (s.badBalance) warnings.push(`${hint}: the running balance column doesn’t add up with the amounts, so it wasn’t used. Check that no rows are missing.`);
       if (s.closing && !isInvestment(kindOf.get(hint)!)) r.balances.push({ row: 0, hint, ...s.closing });
       if (!oldTxns.has(ak)) oldTxns.set(ak, ak[0] === '#' ? (db.prepare('SELECT id, date, cents, payee, fitid, source FROM transactions WHERE account_id = ? ORDER BY id').all(+ak.slice(1)) as Old[]) : []);
@@ -281,7 +313,7 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
       // Some banks report what you owe as a positive number. Reading it as money you have would add the debt to net worth.
       const positive = isDebt(kind) && (signInfo.get(hint)?.mode ?? opts.signs?.[hint]) !== 'normal' && list.some((b) => b.statement && b.cents > 0);
       if (isDebt(kind) && list.some((b) => b.statement && b.cents > 0)) signChoice.add(hint);
-      if (positive) warnings.push(`${hint}: the balance was reported as a positive number, so it was read as money you owe. If you’re in credit, choose “Signs: as in the file”.`);
+      if (positive) warnings.push(`${hint}: the balance was reported as a positive number, so it was read as money you owe. If you’re in credit, tick “I’m in credit” under the account.`);
       const owed = isDebt(kind) && (r.editable || r.signature === 'across' || kind !== 'credit_card') && stated.filter((b) => b.cents > 0).length > stated.length / 2;
       for (const b of list) {
         const cents = (owed && b.row > 0) || (positive && b.statement && b.cents > 0) ? -b.cents : b.cents;
@@ -308,10 +340,22 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
         if (gone.length) warnings.push(`${hint}: ${gone.map((g) => g.symbol || g.name).join(', ')} ${gone.length > 1 ? 'are' : 'is'} held today but not in this file, so ${gone.length > 1 ? 'they' : 'it'} will be removed from the account.`);
       }
     }
-    const h = hints.get(hint)!;
+    const h = hints.get(hint)!, notes: string[] = [];
+    if (!('skip' in t)) {
+      const said = live.find((r) => r.kinds[hint])?.kinds[hint], debt = said ? isDebt(said) : saysDebt(hint), name = 'create' in t ? 'a new account' : existing.find((a) => a.id === t.accountId)!.name;
+      if (debt !== null && debt !== isDebt(kindOf.get(hint)!)) {
+        notes.push(debt ? `This looks like a debt, but ${'create' in t ? 'the type you chose' : name} isn’t one. Its balance would count as money you have.` : `This doesn’t look like a debt, but ${'create' in t ? 'the type you chose' : name} is one. Its balance would count as money you owe.`);
+      }
+      const others = [...target.keys()].filter((x) => x !== hint && acctKey(x) === acctKey(hint));
+      if (others.length) {
+        const mine = new Set(out.balances.filter((b) => b.hint === hint).map((b) => b.date)), clash = out.balances.some((b) => others.includes(b.hint) && mine.has(b.date));
+        notes.push(`${others.map((x) => `“${x}”`).join(' and ')} ${others.length > 1 ? 'go' : 'goes'} into ${'create' in t ? 'this new account' : name} too.${clash ? ' An account has one balance a day, so only one of them would be kept.' : ''}`);
+      }
+    }
     out.accounts.push({
-      hint, linkKey: h.generic ? `${hint}|${h.source}` : hint, target: t, remembered: remembered.has(hint), sign: signInfo.get(hint)?.mode ?? opts.signs?.[hint] ?? 'auto', signReason: signInfo.get(hint)?.reason ?? null,
-      hasTransactions: signInfo.has(hint) || signChoice.has(hint) || live.some((r) => r.transactions.some((x) => x.hint === hint)),
+      hint, linkKey: h.generic ? `${hint}|${h.source}` : hint, target: t, remembered: remembered.has(hint), sign: signInfo.get(hint)?.mode ?? opts.signs?.[hint] ?? 'auto', signReason: signInfo.get(hint)?.reason ?? null, flipped: signInfo.get(hint)?.flip ?? false,
+      credit: signChoice.has(hint), similar: similarTo(hint), warnings: notes,
+      hasTransactions: signInfo.has(hint) || live.some((r) => r.transactions.some((x) => x.hint === hint)),
       counts: {
         transactions: live.reduce((n, r) => n + r.transactions.filter((x) => x.hint === hint).length, 0),
         positions: live.reduce((n, r) => n + r.positions.filter((x) => x.hint === hint).length, 0),

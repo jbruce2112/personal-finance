@@ -229,7 +229,65 @@ describe('balance history', () => {
   });
 });
 
+describe('picking the right account', () => {
+  const notes = (p: Awaited<ReturnType<typeof preview>>, hint: string) => p.accounts.find((a) => a.hint === hint)!.warnings;
+  const HISTORY = 'End of,2023,2024,2025\nHome,200000,210000,220000\nMortgage,150000,140000,130000\n';
+
+  it('warns when a debt goes into something you own, and when two lines share an account', async () => {
+    const home = acct('Home', 'property'), loan = acct('Loan', 'mortgage');
+    const wrong = await preview('h.csv', HISTORY, { accounts: { Mortgage: { accountId: home } } });
+    expect(notes(wrong, 'Mortgage')).toEqual(['This looks like a debt, but Home isn’t one. Its balance would count as money you have.', '“Home” goes into Home too. An account has one balance a day, so only one of them would be kept.']);
+    expect(notes(wrong, 'Home')).toHaveLength(1);
+    const turned = await preview('h.csv', HISTORY, { accounts: { Home: { accountId: loan }, Mortgage: { skip: true } } });
+    expect(notes(turned, 'Home')).toEqual(['This doesn’t look like a debt, but Loan is one. Its balance would count as money you owe.']);
+    const right = await preview('h.csv', HISTORY, { accounts: { Mortgage: { accountId: loan } } });
+    expect(right.accounts.flatMap((a) => a.warnings)).toEqual([]);
+  });
+  it('keeps warning when it remembers a wrong choice', async () => {
+    const home = acct('Home', 'property');
+    await run('h.csv', HISTORY, { accounts: { Mortgage: { accountId: home }, Home: { skip: true } } });
+    const p = await preview('h2.csv', HISTORY.replace('130000', '129000'));
+    expect(p.accounts.find((a) => a.hint === 'Mortgage')!.remembered).toBe(true);
+    expect(notes(p, 'Mortgage')).toHaveLength(2);
+  });
+  it.each([
+    ['Credit Union Checking.csv', 'checking'], ['Discover Savings.csv', 'savings'], ['Discover.csv', 'credit_card'],
+  ])('reads the type from the name: %s', async (f, kind) => {
+    const p = await preview(f, 'Date,Description,Amount\n2026-01-01,A,1\n');
+    expect(p.accounts[0]).toMatchObject({ target: { create: { kind } }, warnings: [] });
+  });
+
+  const POSITIONS = 'Symbol,Quantity,Price\nVTI,10,200\n';
+  it('asks about an account with a similar name, and stops once answered', async () => {
+    const id = acct('Brokerage', 'brokerage');
+    acct('Brokerage loan', 'loan');
+    const p = await preview('Brokerage positions.csv', POSITIONS);
+    expect(p.accounts[0]).toMatchObject({ similar: [{ id, name: 'Brokerage' }], target: { create: { name: 'Brokerage positions' } } });
+    for (const t of [{ accountId: id }, { create: { name: 'Other', kind: 'brokerage' as const } }]) expect((await buildPreview(db, p.id, { accounts: { 'Brokerage positions': t } })).accounts[0].similar).toEqual([]);
+    await commitImport(db, p.id, { accounts: { 'Brokerage positions': { accountId: id } } });
+    expect((await preview('Brokerage positions.csv', POSITIONS)).accounts[0]).toMatchObject({ remembered: true, similar: [] });
+  });
+  it.each([
+    ['Chase1234_Activity.csv', 'Chase Checking', true], ['Chase1234_Activity.csv', 'Chase 1234', true], ['Chase1234_Activity.csv', 'Chase 5678', false], ['transactions.csv', 'Checking', false], ['Acme Savings.csv', 'Other Savings', false],
+  ])('%s against %s', async (f, name, asks) => {
+    acct(name, 'checking');
+    expect((await preview(f, 'Date,Description,Amount\n2026-01-01,A,1\n')).accounts[0].similar).toHaveLength(+asks);
+  });
+  it('doesn’t offer an account that another line already uses', async () => {
+    acct('Roth IRA', 'retirement');
+    const p = await preview('h.csv', 'End of,2023,2024,2025\nRoth IRA,1000,1100,1200\nSpouse Roth IRA,2000,2100,2200\n');
+    expect(p.accounts.map((a) => a.similar)).toEqual([[], []]);
+  });
+});
+
 describe('safety', () => {
+  it('keeps a corrected balance when its import is undone', async () => {
+    const id = upload('b.csv', 'Date,Account,Balance\n2026-01-31,Checking,100\n2026-02-28,Checking,200\n');
+    await commitImport(db, id, {});
+    db.prepare('UPDATE balances SET cents = 1, import_id = NULL WHERE date = ?').run('2026-01-31');
+    undoImport(db, id);
+    expect(value('Checking')).toBe(1);
+  });
   it('undo restores exactly what was there', async () => {
     await run('Chase1234_Activity.CSV', CHASE);
     const before = value('Chase1234 Activity');
@@ -280,6 +338,7 @@ describe('planning spreadsheets', () => {
     expect(p.accounts.map((a) => a.hint)).toEqual(['Checking']);
     expect(p.totals).toMatchObject({ new: 2, errors: 0, skipped: 3 });
     expect(p.warnings.join()).toContain('2 tabs look like plans');
+    expect(p.warnings.join()).toContain('use the Cash plan page');
     const ticked = await buildPreview(db, p.id, { sections: { 0: { skip: false }, 1: { skip: false } } });
     expect(ticked.totals).toMatchObject({ new: 4, errors: 0 });
     expect(ticked.sections[0].warnings).toContain('2 rows dated in the future left out.');
@@ -289,6 +348,6 @@ describe('planning spreadsheets', () => {
     expect(p.sections[0].issues.map((i) => [i.row, i.level])).toEqual([[4, 'error'], [7, 'skipped']]);
   });
   it('points plan files to the right page', async () => {
-    await expect(preview('plans.json', '{"plans": []}')).rejects.toThrow('Plan page');
+    await expect(preview('plans.json', '{"plans": []}')).rejects.toThrow('use the Cash plan page');
   });
 });

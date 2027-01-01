@@ -20,7 +20,7 @@ export function Overview() {
   return (
     <>
       {o.backupFailed && <Notice tone="warn">The last automatic backup didn’t work. <a href="#/settings">See backups</a></Notice>}
-      {due > 0 && <div className="nudge card"><span><b>Monthly check-in</b><small className="muted">{due === 1 ? '1 account needs' : `${due} accounts need`} an update.</small></span><a className="button primary" href="#/checkin">Check in</a></div>}
+      {due > 0 && <div className="nudge card"><span><b>Time to update balances</b><small className="muted">{due === 1 ? '1 account needs' : `${due} accounts need`} an update.</small></span><a className="button primary" href="#/checkin">Update balances</a></div>}
       <Card>
         <div className="hero">
           <div><span className="muted">Net worth</span><h1>{money(o.net)}</h1></div>

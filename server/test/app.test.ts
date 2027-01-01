@@ -177,6 +177,21 @@ it('fetches again when a source changes during a refresh', async () => {
   expect(new Valuer(db).totals(today()).net).toBe(9900);
 });
 
+describe('correcting a balance', () => {
+  it('changes the amount and the day, and counts as the last one entered', async () => {
+    const { id } = (await call('POST', '/api/accounts', { name: 'To correct', kind: 'savings', cents: 100, date: '2026-01-31' })).body;
+    await call('POST', `/api/accounts/${id}/balances`, { cents: 200, date: '2026-02-28' });
+    const list = async () => (await call('GET', `/api/accounts/${id}`)).body.balances;
+    const [feb, jan] = await list();
+    expect((await call('PUT', `/api/balances/${jan.id}`, { cents: 300, date: '2026-02-28' })).code).toBe(200);
+    expect((await list()).map((b: any) => [b.date, b.cents])).toEqual([['2026-02-28', 300], ['2026-02-28', 200]]);
+    expect((await call('GET', `/api/accounts/${id}`)).body.cents).toBe(300);
+    expect((await call('PUT', `/api/balances/${feb.id}`, { cents: 1, date: '2999-01-01' })).code).toBe(400);
+    expect((await call('PUT', `/api/balances/${jan.id}`, { cents: 1, date: '2026-01-31' })).code).toBe(404);
+    expect(await list()).toHaveLength(2);
+  });
+});
+
 describe('editing from the holdings page', () => {
   const make = async (name: string, positions?: any[]) => {
     const { id } = (await call('POST', '/api/accounts', { name, kind: 'brokerage' })).body;

@@ -60,12 +60,15 @@ function Review({ p, o, busy, left, accounts, change, commit, cancel }: any) {
   const [tab, setTab] = useState<string | null>(null), [show, setShow] = useState(100);
   const t = p.totals, picked = p.transactions.filter((x: any) => x.selected).length;
   const toggle = (key: string, on: boolean, dflt: boolean) => { const inc = new Set(o.include), exc = new Set(o.exclude); inc.delete(key); exc.delete(key); if (on !== dflt) (on ? inc : exc).add(key); change({ include: [...inc], exclude: [...exc] }); };
+  const sign = (hint: string, v?: string) => change({ signs: { ...o.signs, [hint]: v } });
   const warnings = [...new Set<string>([...p.warnings, ...p.sections.filter((s: any) => !s.skipped).flatMap((s: any) => s.warnings)])];
   const issues = p.sections.filter((s: any) => !s.skipped).flatMap((s: any) => s.issues.map((i: any) => ({ ...i, section: s.name })));
   const errors = issues.filter((i: any) => i.level === 'error'), skipped = issues.filter((i: any) => i.level === 'skipped');
   const tabs = [['possible', 'Possible duplicates', p.transactions.filter((x: any) => x.state === 'possible')], ['new', 'New transactions', p.transactions.filter((x: any) => x.state === 'new')], ['duplicate', 'Already imported', p.transactions.filter((x: any) => x.state === 'duplicate')],
     ['positions', 'Holdings', p.positions], ['balances', 'Balances', p.balances], ['skipped', 'Skipped rows', skipped]].filter(([, , l]) => (l as any[]).length) as [string, string, any[]][];
   const cur = tabs.find(([k]) => k === tab) ?? tabs[0];
+  const asks = p.accounts.filter((a: any) => a.similar.length), one = p.sections.length === 1 && !p.sections[0].editable && !p.sections[0].positionsDate ? p.sections[0] : null;
+  const swaps = p.accounts.filter((a: any) => a.hasTransactions && !a.target.skip && !isInvestment(a.target.create?.kind ?? accounts.find((x: any) => x.id === a.target.accountId)?.kind));
   const openSections = p.sections.length === 1 && !t.new && !t.positions && !t.balances && !t.duplicate && !t.possible;
   return (
     <div aria-busy={busy}>
@@ -73,8 +76,8 @@ function Review({ p, o, busy, left, accounts, change, commit, cancel }: any) {
         {p.previously && <Notice tone="warn">You imported this exact file on {dayOf(p.previously)}.</Notice>}
         {errors.length > 0 && <Notice tone="bad"><b>{plural(errors.length, 'row')} couldn’t be read and won’t be imported</b><ul>{errors.slice(0, 8).map((i: any, k: number) => <li key={k}>Row {i.row}: {i.reason}. <code>{i.text}</code></li>)}{errors.length > 8 && <li>and {errors.length - 8} more</li>}</ul></Notice>}
         {warnings.map((w) => <Notice key={w} tone="warn">{w}</Notice>)}
-        {p.accounts.length > 0 && <><h3>Where it goes</h3><div className="targets">{p.accounts.map((a: any) => <Target key={a.hint} a={a} accounts={accounts} set={(v: any) => change({ accounts: { ...o.accounts, [a.hint]: v } })} sign={(v: string) => change({ signs: { ...o.signs, [a.hint]: v } })} />)}</div></>}
-        <details open={openSections || undefined}><summary>How the file was read</summary>{p.sections.map((s: any) => <Section key={s.index} s={s} many={p.sections.length > 1} set={(v: any) => change({ sections: { ...o.sections, [s.index]: { ...o.sections?.[s.index], ...v } } })} />)}</details>
+        {p.accounts.length > 0 && <><h3>Where it goes</h3><div className="targets">{p.accounts.map((a: any) => <Target key={a.hint} a={a} accounts={accounts} busy={busy} set={(v: any) => change({ accounts: { ...o.accounts, [a.hint]: v } })} sign={(v: string) => sign(a.hint, v)} />)}</div></>}
+        {one ? <p className="muted">How the file was read: {contents(one)}.</p> : <details open={openSections || undefined}><summary>How the file was read</summary>{p.sections.map((s: any) => <Section key={s.index} s={s} many={p.sections.length > 1} set={(v: any) => change({ sections: { ...o.sections, [s.index]: { ...o.sections?.[s.index], ...v } } })} />)}</details>}
       </Card>
       {cur && <Card>
         <div className="seg" role="group" aria-label="Rows to show">{tabs.map(([k, l, r]) => <button key={k} aria-pressed={k === cur[0]} onClick={() => { setTab(k); setShow(100); }}>{l} ({r.length.toLocaleString()})</button>)}</div>
@@ -85,20 +88,35 @@ function Review({ p, o, busy, left, accounts, change, commit, cancel }: any) {
               : cur[0] === 'balances' ? <><td className="nowrap">{day(r.date)}</td><td>{r.hint}{r.derived && <small className="muted block">From the running balance</small>}</td><td className="n">{money(r.cents, true)}</td></>
                 : <><td className="nowrap">{day(r.date)}</td><td>{r.payee}{r.match && <small className="muted block">Matches {r.match}</small>}</td><td className="muted">{p.accounts.length > 1 ? r.hint : r.category}</td><td className="n">{money(r.cents, true)}</td></>}</tr>)}</tbody></table></div>
         {cur[2].length > show && <button className="link" onClick={() => setShow(show + 500)}>Show more</button>}
+        {['possible', 'new', 'duplicate'].includes(cur[0]) && swaps.map((a: any) => {
+          // Ticking "I'm in credit" settles the signs too, but that isn't a swap to take back.
+          const own = o.signs?.[a.hint], back = own && !(a.credit && own === 'normal');
+          return <p key={a.hint} className="swap"><button className="link" disabled={busy} onClick={() => sign(a.hint, back ? undefined : a.flipped ? 'normal' : 'flipped')}>{back ? 'Money in and out are swapped. Swap them back' : 'Money in and out look swapped?'}</button>{swaps.length > 1 && <span className="muted"> {a.hint}</span>}</p>;
+        })}
       </Card>}
-      <div className="commit"><span className="muted">{t.duplicate > 0 && `${plural(t.duplicate, 'duplicate')} left out. `}You can undo this import later.</span><button onClick={cancel} disabled={busy}>{left ? 'Skip this file' : 'Cancel'}</button><button className="primary" disabled={busy || !(picked + t.positions + t.balances)} onClick={commit}>{busy ? 'Working…' : `Import ${describe({ transactions: picked, positions: t.positions, balances: t.balances })}`}</button></div>
+      <div className="commit"><span className="muted">{asks.length > 0 ? <b>Say where {asks.map((a: any) => a.hint).join(' and ')} {asks.length > 1 ? 'go' : 'goes'} first. </b> : t.duplicate > 0 && `${plural(t.duplicate, 'duplicate')} left out. `}You can undo this import later.</span><button onClick={cancel} disabled={busy}>{left ? 'Skip this file' : 'Cancel'}</button><button className="primary" disabled={busy || asks.length > 0 || !(picked + t.positions + t.balances)} onClick={commit}>{busy ? 'Working…' : `Import ${describe({ transactions: picked, positions: t.positions, balances: t.balances })}`}</button></div>
     </div>
   );
 }
 
-function Target({ a, accounts, set, sign }: any) {
+/** What a section that can't be changed holds, in words. */
+function contents(s: any): string {
+  if (s.signature !== 'across') return `${LABEL[s.kind]}, as the bank’s file lists them`;
+  const heads = s.headers.slice(1).filter(Boolean), most = (r: RegExp) => heads.filter((h: string) => r.test(h.trim())).length > heads.length / 2;
+  return `Balances, with a column for each ${most(/^\D{0,4}(19|20)\d\d$/) ? 'year' : most(/^([a-z]{3,9}[\s.'-]+\d{2,4}|\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})$/i) ? 'month' : 'date'}`;
+}
+
+function Target({ a, accounts, busy, set, sign }: any) {
   const t = a.target, v = t.accountId ? String(t.accountId) : t.skip ? 'skip' : 'new', [name, setName] = useState(t.create?.name ?? a.hint);
   const kind = t.create?.kind ?? accounts.find((x: any) => x.id === t.accountId)?.kind ?? 'checking', c = a.counts;
   return <div className="target"><div><b>{a.hint}</b><small className="muted block">{describe(c)}{a.remembered && ' · same account as last time'}</small></div>
     <div className="row"><select aria-label={`Account for ${a.hint}`} value={v} onChange={(e) => set(e.target.value === 'skip' ? { skip: true } : e.target.value === 'new' ? { create: { name, kind } } : { accountId: +e.target.value })}>
       <option value="new">New account</option><option value="skip">Don’t import</option>{accounts.length > 0 && <optgroup label="Existing">{accounts.map((x: any) => <option key={x.id} value={x.id}>{x.name} ({KINDS[x.kind]})</option>)}</optgroup>}</select>
-      {v === 'new' && <><input aria-label="New account name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== t.create.name && set({ create: { name: name.trim(), kind } })} /><KindSelect label="Account type" value={kind} onChange={(k) => set({ create: { name: name.trim() || a.hint, kind: k } })} /></>}
-      {a.hasTransactions && v !== 'skip' && !isInvestment(kind) && <select aria-label="Signs" value={a.sign} onChange={(e) => sign(e.target.value)}><option value="auto">Signs: automatic</option><option value="normal">Signs: as in the file</option><option value="flipped">Signs: flipped</option></select>}</div>
+      {v === 'new' && <><input aria-label="New account name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== t.create.name && set({ create: { name: name.trim(), kind } })} /><KindSelect label="Account type" value={kind} onChange={(k) => set({ create: { name: name.trim() || a.hint, kind: k } })} /></>}</div>
+    {a.similar.length > 0 && <Notice tone="warn"><b>{a.similar.length === 1 ? `Is this your ${a.similar[0].name} account?` : 'Is this one of your accounts?'}</b> A second account for the same money would count it twice.
+      <div className="row ask">{a.similar.map((x: any) => <button key={x.id} disabled={busy} onClick={() => set({ accountId: x.id })}>{a.similar.length === 1 ? `Yes, use ${x.name}` : x.name}</button>)}<button disabled={busy} onClick={() => set({ create: { name: name.trim() || a.hint, kind } })}>No, it’s new</button></div></Notice>}
+    {a.warnings.map((w: string) => <Notice key={w} tone="warn">{w}</Notice>)}
+    {a.credit && v !== 'skip' && <label className="check"><input type="checkbox" disabled={busy} checked={a.sign === 'normal'} onChange={(e) => sign(e.target.checked ? 'normal' : 'auto')} /> I’m in credit: the bank owes me this balance</label>}
     {a.signReason && v !== 'skip' && <small className="muted">{a.signReason}</small>}{v === 'new' && isDebt(kind) && c.balances > 0 && <small className="muted">Balances are treated as money you owe.</small>}</div>;
 }
 
@@ -108,6 +126,7 @@ function Section({ s, many, set }: any) {
     {!s.skipped && s.editable && <label>Contains <select value={s.kind} onChange={(e) => set({ kind: e.target.value, mapping: undefined })}>{Object.entries(LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
     {!s.skipped && s.editable && s.dateOrder && s.dateOrder !== 'ymd' && <label>Dates <select value={s.dateOrder} onChange={(e) => set({ dateOrder: e.target.value })}><option value="mdy">Month first</option><option value="dmy">Day first</option></select></label>}
     {!s.skipped && s.positionsDate && <label>As of <input type="date" max={todayIso()} value={s.positionsDate} onChange={(e) => e.target.value && set({ positionsDate: e.target.value })} /></label>}</div>
+    {!s.skipped && !s.editable && <p className="muted">{contents(s)}.</p>}
     {!s.skipped && s.remembered && <p className="muted">Using the column choices you made last time.</p>}
     {!s.skipped && s.editable && <><div className="map">{Object.entries(labels).map(([f, l]) => <label key={f}><span>{l}</span><select value={s.mapping[f] ?? ''} onChange={(e) => { const m = { ...s.mapping }; if (e.target.value === '') delete m[f]; else m[f] = +e.target.value; set({ kind: s.kind, mapping: m }); }}><option value="">None</option>{cols.map((c, i) => <option key={i} value={i}>{c}</option>)}</select></label>)}</div>
       <div className="scroll"><table className="sample"><thead><tr>{cols.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{s.sample.map((r: string[], i: number) => <tr key={i}>{cols.map((_, j) => <td key={j}>{r[j]}</td>)}</tr>)}</tbody></table></div></>}</div>;

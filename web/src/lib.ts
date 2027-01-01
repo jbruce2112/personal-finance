@@ -29,6 +29,18 @@ export function useApi<T = any>(path: string | null) {
   return { data, error, reload: useCallback(() => setN((x) => x + 1), []) };
 }
 
+/** What was typed but not saved yet, by page. It lives as long as the tab, and is never written to the browser's storage. */
+const kept = new Map<string, unknown>();
+/** Like useState, but a value other than `blank` is still there after a visit to another page. */
+export function useKept<T>(key: string, blank: T) {
+  const [v, setV] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : blank)), empty = JSON.stringify(blank);
+  return [v, useCallback((x: T) => { if (JSON.stringify(x) === empty) kept.delete(key); else kept.set(key, x); setV(x); }, [key, empty])] as const;
+}
+/** Forgets it once it's saved, without changing what the page shows. */
+export const dropKept = (key?: string) => (key ? kept.delete(key) : kept.clear());
+// Closing the tab would lose it, so let the browser ask.
+addEventListener('beforeunload', (e) => { if (kept.size) e.preventDefault(); });
+
 const usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const short = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
