@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { amount, Change, MEASURES, Meter, NetWorthChart, Ranges, SplitBar, type Measure } from '../charts';
+import { Amount } from '../inputs';
 import { api, day, GROUPS, isDebt, KINDS, money, pct, toCents, todayIso, useApi } from '../lib';
 import { periodName, WhyList } from './Changes';
 import { Card, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
@@ -63,7 +64,7 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       }}>
         <Field label="Name"><input required maxLength={100} autoFocus value={f.name} onChange={(e) => up({ name: e.target.value })} /></Field>
         <Field label="Type"><KindSelect value={f.kind} onChange={(kind) => up({ kind })} /></Field>
-        <div className="two"><Field label={isDebt(f.kind) ? 'Amount you owe' : 'Value'}><input inputMode="decimal" value={f.bal} onChange={(e) => up({ bal: e.target.value })} /></Field>
+        <div className="two"><Field label={isDebt(f.kind) ? 'Amount you owe' : 'Value'}><Amount inputMode="decimal" value={f.bal} onChange={(e) => up({ bal: e.target.value })} /></Field>
           <Field label="As of"><input type="date" max={todayIso()} value={f.date} onChange={(e) => up({ date: e.target.value })} /></Field></div>
       </Form>
     </Dialog>

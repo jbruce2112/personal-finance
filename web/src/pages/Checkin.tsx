@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { api, day, GROUPS, isDebt, KINDS, money, signed, toCents, useApi, useKept } from '../lib';
+import { Amount } from '../inputs';
 import { Card, Form, LoadError, Notice } from '../ui';
 import { EditHoldings } from './Account';
 
@@ -33,7 +34,7 @@ export function CheckinPage() {
       {error && <LoadError error={error} retry={reload} />}
       {failed && <Notice tone="bad">{failed}</Notice>}
       {!data.accounts.length ? <Card><p>There are no accounts to update yet. <a href="#/">Add one on the overview</a>.</p></Card> :
-        <Form submit={filled.length ? `Save ${filled.length} account${filled.length === 1 ? '' : 's'}` : 'Save'} className="commit" note={filled.length ? <>Changes your net worth by <b>{change ? signed(change) : '$0'}</b></> : 'Leave out any you don’t have yet.'} disabled={!filled.length} onSubmit={async () => {
+        <Form submit={filled.length ? `Save ${filled.length} account${filled.length === 1 ? '' : 's'}` : 'Save'} className="commit" note={filled.length ? <>Changes your net worth by <b>{signed(change)}</b></> : 'Leave out any you don’t have yet.'} disabled={!filled.length} onSubmit={async () => {
           const balances = filled.filter((a: any) => !a.hasPositions).map((a: any) => {
             const c = toCents(typed[a.id]);
             if (c === null) throw new Error(`Enter the balance of ${a.name} as a number.`);
@@ -61,7 +62,7 @@ function Row({ a, text, same, onText, onSame, onEdit, onKey }: any) {
         {a.oldPrice && <small>Uses a price from {day(a.oldPrice)}. <a href="#/holdings">Update prices</a></small>}</div>
       <span className="was"><small className="muted">{a.hasPositions ? 'Worth' : debt ? 'Owed' : 'Was'}</small>{money(shown, true)}</span>
       {a.hasPositions ? <div className="now">{a.due ? <label className="check"><input type="checkbox" checked={same} onChange={(e) => onSame(e.target.checked)} aria-label={`Same holdings in ${a.name}`} /> Same holdings</label> : <span />}<button type="button" className="link" onClick={onEdit} aria-label={`Edit holdings in ${a.name}`}>Edit holdings</button></div>
-        : <div className="now"><input inputMode="decimal" autoComplete="off" aria-label={`${debt ? 'Owed on' : 'Balance of'} ${a.name}`} aria-invalid={(!!text.trim() && c === null) || undefined} placeholder={debt ? 'Owed now' : 'Balance now'} value={text} onChange={(e) => onText(e.target.value)} onKeyDown={onKey} />
+        : <div className="now"><Amount inputMode="decimal" autoComplete="off" aria-label={`${debt ? 'Owed on' : 'Balance of'} ${a.name}`} aria-invalid={(!!text.trim() && c === null) || undefined} placeholder={debt ? 'Owed now' : 'Balance now'} value={text} onChange={(e) => onText(e.target.value)} onKeyDown={onKey} />
           {text.trim() ? <small className={c === null ? 'bad-text' : tone}>{c === null ? 'Not a number' : diff === null ? '' : diff ? signed(diff) : 'No change'}</small>
             : a.due && shown !== null && <button type="button" className="link" onClick={() => onText((shown / 100).toFixed(2))} aria-label={`No change in ${a.name}`}>No change</button>}</div>}
     </li>

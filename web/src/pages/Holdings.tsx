@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { api, day, KINDS, money, pct, price, qty, todayIso, useApi } from '../lib';
+import { api, day, KINDS, masked, money, pct, price, qty, todayIso, useApi } from '../lib';
 import { Donut, type Slice } from '../charts';
+import { Amount } from '../inputs';
 import { Card, Dialog, Field, Form, LoadError, Notice } from '../ui';
 
 /** A file can list one holding in several lots, so an account can come up more than once. */
@@ -28,7 +29,7 @@ export function HoldingsPage() {
         <p className="big">{money(total)}</p>
         {quotes.enabled && quotes.last && <p className="muted">Prices updated {new Date(quotes.last.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.</p>}
         {msg && <Notice tone="bad">{msg}</Notice>}
-        {quotes.enabled && quotes.last?.failed.length > 0 && <Notice tone="warn"><b>Some prices weren’t updated</b><ul>{quotes.last.failed.map((f: any) => <li key={f.key}>{f.key.slice(2)}: {f.reason}</li>)}</ul></Notice>}
+        {quotes.enabled && quotes.last?.failed.length > 0 && <Notice tone="warn"><b>Some prices weren’t updated</b><ul>{quotes.last.failed.map((f: any) => <li key={f.key}>{f.key.slice(2)}: {masked() ? f.reason.replace(/\d+\.\d+/g, '•••') : f.reason}</li>)}</ul></Notice>}
         {!hs.length && <p className="muted">No holdings yet. <a href="#/import">Import a positions file</a>, or {addTo.length > 0 ? 'add one by hand' : 'add an investment account first'}.</p>}
       </Card>
       {charts.length > 0 && <div className={charts.length > 1 ? 'cols' : ''}>{charts.map((c) => <Card key={c.title} title={c.title}><Donut slices={c.slices} label={c.title} /></Card>)}</div>}
@@ -62,14 +63,14 @@ function EditAmounts({ h, onClose, onDone }: any) {
     if (changed.length) await api('/holdings', 'PUT', { key: h.key, accounts: changed });
     onDone();
   }}>
-    {rows.map((r) => <div className="amount" key={r.id}><Field label={`${cash ? 'Dollars' : 'Quantity'} in ${r.name}`} hint={number(r.v) === 0 ? 'Will be removed from this account.' : undefined}><input required inputMode="decimal" value={r.v} onChange={(e) => set(r.id, e.target.value)} /></Field><button type="button" className="link" aria-label={`Remove from ${r.name}`} disabled={number(r.v) === 0} onClick={() => set(r.id, '0')}>Remove</button></div>)}
+    {rows.map((r) => <div className="amount" key={r.id}><Field label={`${cash ? 'Dollars' : 'Quantity'} in ${r.name}`} hint={number(r.v) === 0 ? 'Will be removed from this account.' : undefined}><Amount required inputMode="decimal" value={r.v} onChange={(e) => set(r.id, e.target.value)} /></Field><button type="button" className="link" aria-label={`Remove from ${r.name}`} disabled={number(r.v) === 0} onClick={() => set(r.id, '0')}>Remove</button></div>)}
     <p className="muted">Counts from today; earlier days keep the old amount.{h.costKnown && h.costCents > 0 && ' Changing an amount clears its gain or loss until you import a file with the new cost.'} To change the ticker or name, open {rows.map((r, i) => <span key={r.id}>{i > 0 && ' or '}<a href={`#/holdings/${r.id}`}>{r.name}</a></span>)}.</p>
   </Form></Dialog>;
 }
 
 function AddHolding({ accounts, partial, onClose, onDone }: any) {
   const [f, set] = useState({ account: String(accounts[0].id), symbol: '', name: '', quantity: '', price: '' });
-  const input = (k: 'symbol' | 'name' | 'quantity' | 'price', more = {}) => <input value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })} {...more} />;
+  const input = (k: 'symbol' | 'name' | 'quantity' | 'price', more = {}) => { const Box = k === 'quantity' || k === 'price' ? Amount : 'input'; return <Box value={f[k]} onChange={(e) => set({ ...f, [k]: e.target.value })} {...more} />; };
   return <Dialog title="Add a holding" onClose={onClose}><Form submit="Add holding" onSubmit={async () => {
     const quantity = number(f.quantity), price = f.price.trim() ? number(f.price) : null;
     if (quantity === null) throw new Error('Enter the quantity as a number.');
@@ -94,6 +95,6 @@ function PriceSource({ h, onClose, onDone }: any) {
   }}>
     <Field label="Where the price comes from"><select value={mode} onChange={(e) => setMode(e.target.value)}><option value="quote">Look up a ticker</option><option value="proxy">Follow an index from a known price</option><option value="hand">I’ll enter it</option></select></Field>
     {mode !== 'hand' && <Field label={mode === 'proxy' ? 'Ticker to follow' : 'Ticker'} hint={mode === 'quote' ? 'As Yahoo Finance writes it. Coins look like BTC-USD.' : 'For funds with no public price, such as a 401(k) trust that tracks the US market (VTI).'}><input required value={sym} onChange={(e) => setSym(e.target.value)} /></Field>}
-    {mode !== 'quote' && <div className="two"><Field label={mode === 'proxy' ? 'Known price' : 'Price today'}><input required={mode === 'proxy'} type="number" step="any" min="0" value={nav} onChange={(e) => setNav(e.target.value)} /></Field>{mode === 'proxy' && <Field label="On this date"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field>}</div>}
+    {mode !== 'quote' && <div className="two"><Field label={mode === 'proxy' ? 'Known price' : 'Price today'}><Amount required={mode === 'proxy'} inputMode="decimal" type="number" step="any" min="0" value={nav} onChange={(e) => setNav(e.target.value)} /></Field>{mode === 'proxy' && <Field label="On this date"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field>}</div>}
   </Form></Dialog>;
 }

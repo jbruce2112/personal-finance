@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { api, day, isDebt, isInvestment, KINDS, money, pct, price, qty, toCents, todayIso, useApi } from '../lib';
+import { api, day, isDebt, isInvestment, KINDS, masked, money, pct, price, qty, toCents, todayIso, useApi } from '../lib';
 import { Change, Donut, Ranges, TimeChart, type Slice } from '../charts';
+import { Amount } from '../inputs';
 import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
@@ -104,14 +105,14 @@ function LoanTerms({ a, onClose, onDone }: any) {
     await api(`/accounts/${a.id}/loan`, 'PUT', { loan: { rate: +(rate / 100).toFixed(8), payment, day: Number(f.day) } }); onDone();
   }}>
     <div className="two"><Field label="Yearly rate, %"><input autoFocus required inputMode="decimal" value={f.rate} onChange={set('rate')} /></Field><Field label="Day of the month"><select value={f.day} onChange={set('day')}>{Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></Field></div>
-    <Field label="Monthly payment" hint="Only what goes to the loan itself. Leave out property tax and insurance if they’re part of your bill, and include any extra you pay every month."><input required inputMode="decimal" value={f.payment} onChange={set('payment')} /></Field>
+    <Field label="Monthly payment" hint="Only what goes to the loan itself. Leave out property tax and insurance if they’re part of your bill, and include any extra you pay every month."><Amount required inputMode="decimal" value={f.payment} onChange={set('payment')} /></Field>
     <p className="muted">{t ? 'If your terms just changed, enter today’s balance first. The new terms are used for every payment since your last balance.' : 'Payments since your last balance are counted right away.'}</p></Form></Dialog>;
 }
 
 function AddBalance({ a, sign, old, onClose, onDone }: any) {
   const [v, setV] = useState(old ? ((old.cents * sign) / 100 || 0).toFixed(2) : ''), [d, setD] = useState(old?.date ?? todayIso());
   return <Dialog title={old ? 'Edit balance' : 'Update balance'} onClose={onClose}><Form submit="Save balance" onSubmit={async () => { const c = toCents(v); if (c === null) throw new Error('Enter the balance as a number.'); await api(old ? `/balances/${old.id}` : `/accounts/${a.id}/balances`, old ? 'PUT' : 'POST', { cents: c * sign, date: d }); onDone(); }}>
-    <div className="two"><Field label={sign < 0 ? 'Amount you owe' : 'Balance'}><input autoFocus required inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Field><Field label="At the end of"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field></div>
+    <div className="two"><Field label={sign < 0 ? 'Amount you owe' : 'Balance'}><Amount autoFocus required inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Field><Field label="At the end of"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field></div>
     <p className="muted">{old ? 'Your net worth from that day on is worked out again.' : a.loan ? 'This becomes the new starting point, and the monthly payments carry on from the day you choose.' : a.follows ? 'This becomes the new starting point, and the index moves it from there.' : a.positions ? 'This account is valued from its holdings. A balance dated after them replaces that value until you update the holdings.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
 }
 
@@ -132,7 +133,7 @@ export function EditHoldings({ a, onClose, onDone }: any) {
     {old && <p>These are your holdings from {day(old.date)}. A newer balance replaced their value; saving this list values the account from its holdings again.</p>}
     <p className="muted">Leave the price blank to keep the latest known one. For cash, put “Cash” as the name and the dollars as the quantity.</p>
     <div className="scroll"><table className="edit"><thead><tr><th>Ticker</th><th>Name</th><th>Quantity</th><th>Price</th><th></th></tr></thead><tbody>{rows.map((r, i) => <tr key={i}>
-      {(['symbol', 'name', 'quantity', 'price'] as const).map((k) => <td key={k}><input aria-label={`${k} row ${i + 1}`} inputMode={k === 'quantity' || k === 'price' ? 'decimal' : undefined} placeholder={k === 'price' && r.now != null ? String(+r.now.toFixed(4)) : ''} value={r[k]} onChange={(e) => up(i, k, e.target.value)} /></td>)}
+      {(['symbol', 'name', 'quantity', 'price'] as const).map((k) => { const Box = k === 'quantity' || k === 'price' ? Amount : 'input'; return <td key={k}><Box aria-label={`${k} row ${i + 1}`} inputMode={Box === Amount ? 'decimal' : undefined} placeholder={k === 'price' && r.now != null && !masked() ? String(+r.now.toFixed(4)) : ''} value={r[k]} onChange={(e) => up(i, k, e.target.value)} /></td>; })}
       <td>{i < rows.length - 1 && <button type="button" className="icon" aria-label={`Remove row ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>}</td></tr>)}</tbody></table></div></Form></Dialog>;
 }
 
