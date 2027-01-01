@@ -66,7 +66,8 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
   const count = data.events.filter((x: any) => +x.date.slice(0, 4) === last).length;
   const dropYear = async () => { await api(`/cash/years/${last}`, 'DELETE'); setErr(''); if (pick === last || last - 1 === first) setPick(last - 1); reload(); };
   // Real balances can't be in the future, so a later year shows this one's. There are none before the plan starts.
-  const real = data.years.filter((q: any) => q.year <= Math.min(year ?? thisYear, thisYear)).at(-1);
+  const real = data.years.filter((q: any) => q.year <= Math.min(year ?? thisYear, thisYear)).at(-1), { fund, loan: owed } = data.follow;
+  const types = !fund || (data.settings.loan && !owed);
   const vest = data.stocks.map((s: any) => s.symbol).join(' and ');
   const buttons = (
     <div className="row what"><span id="what-if">What if {vest} is</span><div className="seg" role="group" aria-labelledby="what-if">
@@ -75,10 +76,11 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
   return (
     <>
       <header className="top"><h1 className="page">Cash plan</h1><div className="row">
-        {real && <button className="primary" onClick={() => setOpen({ is: 'real' })}>Enter real balance</button>}<button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button>
+        {fund && <a className="button primary" href="#/checkin">Update balances</a>}{real && types && <button className={fund ? '' : 'primary'} onClick={() => setOpen({ is: 'real' })}>Enter real balance</button>}<button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button>
         <button onClick={() => setOpen({ is: 'settings' })}>Plan settings</button>
         <Menu label="More"><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} />{last > first && last > thisYear && <Confirm label={`Remove ${last}`} sure={count ? `Remove ${last} and its ${count} ${count === 1 ? 'event' : 'events'}` : `Really remove ${last}`} onConfirm={dropYear} />}</Menu>
       </div></header>
+      {(fund || owed) && <p className="follows">{fund && <>The balance follows <a href={`#/account/${fund.accountId}`}>{fund.label}</a>, last updated {day(fund.asOf)}. </>}{owed && <>The loan follows <a href={`#/account/${owed.accountId}`}>{owed.label}</a>, last updated {day(owed.asOf)}.</>}</p>}
       {err && <Notice tone="bad">{err}</Notice>}{whatError && <Notice tone="bad">{whatError}</Notice>}
       {data.stocks.filter((s: any) => s.price === null).map((s: any) => <Notice key={s.key} tone="warn">There is no price for {s.symbol} yet, so its vests count as $0. <button className="link" onClick={() => setOpen({ is: 'price', symbol: s.symbol })}>Enter a price</button></Notice>)}
       <Card>
@@ -90,7 +92,7 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
       <Projects data={data} setOpen={setOpen} />
       {open?.is === 'event' && <EventDialog data={data} year={year ?? thisYear} event={open.event} fill={open.fill} close={close} saved={saved} />}
       {open?.is === 'real' && real && <Dialog title="Compare with your real balance" onClose={close}><Checks year={real.year} data={data} reload={reload} setOpen={setOpen} /></Dialog>}
-      {open?.is === 'loan' && <LoanDialog loan={data.settings.loan} close={close} saved={saved} />}
+      {open?.is === 'loan' && <LoanDialog loan={data.settings.loan} from={owed} close={close} saved={saved} />}
       {open?.is === 'project' && <ProjectDialog project={open.project} close={close} saved={saved} />}
       {open?.is === 'settings' && <SettingsDialog data={data} year={year ?? last} close={close} saved={saved} />}
       {open?.is === 'price' && <PriceDialog symbol={open.symbol} close={close} saved={saved} />}
@@ -143,7 +145,7 @@ function YearTable({ r, loan, pick }: any) {
 const isReal = (r: any) => r.kind === 'check' || r.kind === 'loan';
 function rowNote(r: any, y: any, first: number) {
   if (r.kind === 'initial') return y.year > first ? `Carried over from ${y.year - 1}` : null;
-  if (isReal(r)) return `Plan said ${money(r.planned)}`;
+  if (isReal(r)) return `${r.from ? `From ${r.from}. ` : ''}Plan said ${money(r.planned)}`;
   if (r.kind === 'vest') return `${qty(r.shares)} shares × ${price(r.price)} × ${pct(r.keep, 0)}`;
   if (r.notNeeded) return 'The loan is already paid off';
   return [r.interest && `${money(r.interest)} interest`, r.paysOff && 'pays off the loan', r.kind === 'project' && 'Cost from Projects'].filter(Boolean).join(', ') || null;
@@ -214,7 +216,8 @@ function Events({ y, data, setOpen, reload }: any) {
 }
 
 function Checks({ year, data, reload, setOpen }: any) {
-  const now = data.today, last = `${year}-12-31`, [date, setDate] = useState(last < now ? last : now), [cents, setCents] = useState(''), [of, setOf] = useState<'fund' | 'loan'>('fund');
+  const now = data.today, last = `${year}-12-31`, [date, setDate] = useState(last < now ? last : now), [cents, setCents] = useState(''), { fund: f, loan: l } = data.follow, [of, setOf] = useState<'fund' | 'loan'>(f ? 'loan' : 'fund');
+  const types = [!f && 'fund', data.settings.loan && !l && 'loan'].filter(Boolean);
   // The list follows the date, so a balance from another year shows up once it's saved.
   const byYear = (n: number) => data.years.find((q: any) => q.year === n), y = byYear(+date.slice(0, 4)) ?? byYear(year), checks = data.checks.filter((c: any) => +c.date.slice(0, 4) === y.year);
   const said = of === 'fund' ? y.rows.filter((r: any) => r.date <= date).at(-1)?.balance : y.rows.filter((r: any) => r.date <= date).at(-1)?.loan;
@@ -222,13 +225,14 @@ function Checks({ year, data, reload, setOpen }: any) {
   return (
     <>
       {fund.length > 0 && off !== 0 && <p>So far you have <b>{money(Math.abs(off))} {off < 0 ? 'less' : 'more'}</b> than the events add up to.{fund.length > 1 && worst && ` The biggest gap is ${money(Math.abs(worst.cents - worst.planned))} on ${short(worst.date)}.`}</p>}
-      <Form submit="Save balance" onSubmit={async () => { await api('/cash/checks', 'POST', { date, of, cents: amount(cents, 'the balance') }); setCents(''); reload(); }}>
-        <div className="row bottom">{data.settings.loan && <Field label="Balance of"><select value={of} onChange={(e) => setOf(e.target.value as 'fund')}><option value="fund">{y.main}</option><option value="loan">{data.settings.loan.name}</option></select></Field>}
+      {(f || l) && <p>{f && <>The balance comes from <a href={`#/account/${f.accountId}`}>{f.label}</a> since {day(f.since)}. </>}{l && <>The loan comes from <a href={`#/account/${l.accountId}`}>{l.label}</a> since {day(l.since)}.</>} Update them there.</p>}
+      {types.length > 0 && <Form submit="Save balance" onSubmit={async () => { await api('/cash/checks', 'POST', { date, of, cents: amount(cents, 'the balance') }); setCents(''); reload(); }}>
+        <div className="row bottom">{data.settings.loan && <Field label="Balance of"><select value={of} onChange={(e) => setOf(e.target.value as 'fund')}>{!f && <option value="fund">{y.main}</option>}{!l && <option value="loan">{data.settings.loan.name}</option>}</select></Field>}
           <Field label="At the end of"><input type="date" required max={now} value={date} onChange={(e) => setDate(e.target.value)} /></Field><Field label="Real balance"><input data-first inputMode="decimal" required placeholder={said == null ? undefined : `Plan says ${money(said)}`} value={cents} onChange={(e) => setCents(e.target.value)} /></Field></div>
-      </Form>
+      </Form>}
       {checks.length > 0 && <div className="scroll"><table className="cash"><thead><tr><th>Date</th><th>Balance of</th><th className="n">Plan said</th><th className="n">Real balance</th><th className="n">Difference</th><th /></tr></thead>
         <tbody>{checks.map((c: any) => { const d = c.cents - (c.planned ?? c.cents); return <tr key={c.id}><td className="nowrap">{short(c.date)}</td><td>{c.of === 'loan' ? data.settings.loan?.name ?? 'Loan' : y.main}</td><td className="n">{money(c.planned)}</td><td className="n"><b>{money(c.cents)}</b></td><td className={`n ${c.of === 'fund' && Math.abs(d) >= 100000 ? 'bad-text' : ''}`}>{signed(d)}</td>
-          <td className="n">{c.of === 'fund' && Math.abs(d) >= 100000 && <><button className="link" onClick={() => setOpen({ is: 'event', fill: { date: c.date, cents: d } })}>Add what’s missing</button>{' · '}</>}<Confirm label="Delete" sure="Really delete" onConfirm={async () => { await api(`/cash/checks/${c.id}`, 'DELETE'); reload(); }} /></td></tr>; })}</tbody></table></div>}
+          <td className="n">{c.of === 'fund' && Math.abs(d) >= 100000 && <><button className="link" onClick={() => setOpen({ is: 'event', fill: { date: c.date, cents: d } })}>Add what’s missing</button>{' · '}</>}{c.from ? <a href={`#/account/${c.accountId}`}>See account</a> : <Confirm label="Delete" sure="Really delete" onConfirm={async () => { await api(`/cash/checks/${c.id}`, 'DELETE'); reload(); }} />}</td></tr>; })}</tbody></table></div>}
       <p className="muted small">After each one, the running balance continues from the real figure.</p>
     </>
   );
@@ -290,7 +294,8 @@ function EventDialog({ data, year, event: e, fill, close, saved }: any) {
   );
 }
 
-function LoanDialog({ loan, close, saved }: any) {
+function LoanDialog({ loan, from, close, saved }: any) {
+  const terms = from?.terms;
   const [f, setF] = useState({ name: loan?.name ?? '', cents: dollars(loan?.cents), date: loan?.date ?? todayIso(), rate: loan ? percent(loan.rate) : '', payment: dollars(loan?.payment), paymentName: loan?.paymentName ?? 'Loan payment', next: loan?.next ?? '', number: String(loan?.number ?? 1) });
   const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value });
   const payload = () => ({ name: f.name, cents: amount(f.cents, 'the principal'), date: f.date, rate: share(f.rate, 'the rate'), payment: amount(f.payment, 'the payment'), paymentName: f.paymentName, next: f.next, number: Number(f.number) });
@@ -307,8 +312,8 @@ function LoanDialog({ loan, close, saved }: any) {
       <Form submit="Save loan" onSubmit={async () => { await api('/cash/settings', 'PUT', { loan: payload() }); saved(); }} danger={loan && <Confirm label="Remove loan" sure="Really remove" onConfirm={async () => { await api('/cash/settings', 'PUT', { loan: null }); saved(); }} />}>
         <Field label="Loan"><input required value={f.name} onChange={set('name')} /></Field>
         <div className="two"><Field label="Principal"><input inputMode="decimal" required value={f.cents} onChange={set('cents')} /></Field><Field label="Owed at the end of"><input type="date" required value={f.date} onChange={set('date')} /></Field></div>
-        <div className="two"><Field label="Yearly rate, %"><input inputMode="decimal" required value={f.rate} onChange={set('rate')} /></Field><Field label="Monthly payment"><input inputMode="decimal" required value={f.payment} onChange={set('payment')} /></Field></div>
-        <div className="two"><Field label="Monthly from" hint="Payments repeat on this day of the month."><input type="date" required value={f.next} onChange={set('next')} /></Field><Field label="Number of that payment"><input type="number" min={1} max={10000} required value={f.number} onChange={set('number')} /></Field></div>
+        {terms ? <Notice>Its rate, payment and day of the month come from <a href={`#/account/${from.accountId}`}>{from.label}</a>: {money(terms.payment, true)} on day {terms.day}, at {percent(terms.rate)}%. Change them there.</Notice> : <div className="two"><Field label="Yearly rate, %"><input inputMode="decimal" required value={f.rate} onChange={set('rate')} /></Field><Field label="Monthly payment"><input inputMode="decimal" required value={f.payment} onChange={set('payment')} /></Field></div>}
+        <div className="two"><Field label="Monthly from" hint={terms ? 'Only its month counts. The day comes from the account.' : 'Payments repeat on this day of the month.'}><input type="date" required value={f.next} onChange={set('next')} /></Field><Field label="Number of that payment"><input type="number" min={1} max={10000} required value={f.number} onChange={set('number')} /></Field></div>
         <Field label="Call payments"><input required value={f.paymentName} onChange={set('paymentName')} /></Field>
         {payoff && <Notice>With this plan, it’s paid off on {day(payoff)}.</Notice>}
       </Form>
@@ -316,18 +321,24 @@ function LoanDialog({ loan, close, saved }: any) {
   );
 }
 
+const link = (v: string) => { if (!v) return null; const [accountId, key] = JSON.parse(v); return { accountId, key }; };
 function SettingsDialog({ data, year, close, saved }: any) {
   const s = data.settings, y = data.years.find((q: any) => q.year === year), t = s.years[year]?.target, linked = data.projects.find((p: any) => p.id === t?.projectId);
   const [f, setF] = useState({ date: s.start.date, start: dollars(s.start.cents), cushion: dollars(s.cushion), main: y.main, side: y.side ?? '', pick: linked ? String(linked.id) : t ? 'other' : '', goal: linked ? '' : t?.name ?? '', cost: linked ? '' : dollars(t?.cents) });
+  const now = data.follow, id = (l: any) => (l ? JSON.stringify([l.accountId, l.key ?? null]) : ''), [fund, setFund] = useState(id(now.fund)), [owed, setOwed] = useState(id(now.loan));
   const project = data.projects.find((p: any) => String(p.id) === f.pick);
   const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value });
   return (
     <Dialog title="Plan settings" onClose={close}>
       <Form submit="Save settings" onSubmit={async () => {
         const target = project ? { name: project.name, cents: project.cents, projectId: project.id } : f.pick ? { name: f.goal.trim(), cents: Math.abs(amount(f.cost, 'the cost')) } : null;
-        await api('/cash/settings', 'PUT', { start: { date: f.date, cents: amount(f.start, 'the balance') }, cushion: amount(f.cushion || '0', 'the cushion'), years: { ...s.years, [year]: { main: f.main.trim(), side: f.side.trim() || null, target } } }); saved();
+        await api('/cash/settings', 'PUT', { start: { date: f.date, cents: amount(f.start, 'the balance') }, cushion: amount(f.cushion || '0', 'the cushion'), years: { ...s.years, [year]: { main: f.main.trim(), side: f.side.trim() || null, target } }, ...((fund !== id(now.fund) || owed !== id(now.loan)) && { follow: { fund: link(fund), loan: owed ? { accountId: link(owed)!.accountId } : null } }) }); saved();
       }}>
         <div className="two"><Field label="The plan starts on"><input type="date" required value={f.date} onChange={set('date')} /></Field><Field label="Balance that day"><input inputMode="decimal" required value={f.start} onChange={set('start')} /></Field></div>
+        <h3>From your accounts</h3>
+        <Field label="Balance" hint={fund ? 'Whenever you update it, the plan carries on from the real figure. Balances you typed before stay as they are.' : 'Choose an account, or one holding in it, and you won’t have to type its balance here.'}><select value={fund} onChange={(e) => setFund(e.target.value)}><option value="">None, I type it here</option>{now.funds.map((x: any) => <option key={id(x)} value={id(x)}>{x.label}{x.cents !== null && `, ${money(x.cents)}`}</option>)}</select></Field>
+        {s.loan && <Field label="Loan" hint={owed ? 'Its balance comes from the account. So do its rate and payment, if monthly payments are set up there.' : undefined}><select value={owed} onChange={(e) => setOwed(e.target.value)}><option value="">None, I type it here</option>{now.loans.map((x: any) => <option key={id(x)} value={id(x)}>{x.label}</option>)}</select></Field>}
+        <h3>The plan</h3>
         <Field label="Cushion" hint="You get a warning when the balance goes below this."><input inputMode="decimal" value={f.cushion} onChange={set('cushion')} /></Field>
         <h3>Only for {year}</h3>
         <div className="two"><Field label="Name of the fund"><input required value={f.main} onChange={set('main')} /></Field><Field label="Second fund (optional)"><input value={f.side} onChange={set('side')} /></Field></div>

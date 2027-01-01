@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { pruneFollow } from '../follow.js';
 import { isDebt, isInvestment, KINDS, prunePlans, securityKey, type Db, type Kind } from '../db.js';
 import { readGrid, splitTables } from './grid.js';
 import { parseFile } from './parse.js';
@@ -450,5 +451,6 @@ export function undoImport(db: Db, id: number) {
       AND NOT EXISTS (SELECT 1 FROM balances b WHERE b.account_id = accounts.id)
       AND NOT EXISTS (SELECT 1 FROM position_sets s WHERE s.account_id = accounts.id)`).run(id);
     prunePlans(db);
+    pruneFollow(db);
   })();
 }

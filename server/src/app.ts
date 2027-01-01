@@ -12,6 +12,7 @@ import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
 import { changeRoutes, latestChange } from './changes.js';
 import { checkinRoutes, isDue, isPaidOff } from './checkin.js';
+import { pruneFollow } from './follow.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
@@ -200,7 +201,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   });
   app.delete('/api/accounts/:id', async (req) => {
     const { id } = need((req.params as any).id);
-    db.transaction(() => { db.prepare('DELETE FROM accounts WHERE id = ?').run(id); prunePlans(db); })();
+    db.transaction(() => { db.prepare('DELETE FROM accounts WHERE id = ?').run(id); prunePlans(db); pruneFollow(db); })();
     return { ok: true };
   });
   /** One account's value over a time range. Null until it's known on two days, because one balance draws no line. Without a range it's the past year, or all of it when nothing changed in that year. */

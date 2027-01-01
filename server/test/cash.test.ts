@@ -203,4 +203,77 @@ describe('the cash plan pages', () => {
     expect(old.prepare('SELECT shares, as_of FROM cash_events').get()).toEqual({ shares: 10, as_of: today() });
     old.close();
   });
+
+  describe('following accounts', () => {
+    const account = async (name: string, kind: string) => (await call('POST', '/api/accounts', { name, kind })).body.id as number;
+    const hold = (id: number, date: string, fund: number) => call('PUT', `/api/accounts/${id}/positions`, { date, positions: [{ symbol: 'ACME', name: '', quantity: 3, price: 50 }, { symbol: 'MMKT', name: 'Money fund', quantity: fund, price: 1 }] });
+    const plan = async () => (await call('GET', '/api/cash')).body;
+    const follow = (fund: unknown, loan: unknown = null) => call('PUT', '/api/cash/settings', { follow: { fund, loan } });
+    const old = `${y - 1}-06-01`, from = `${y - 1}-01-01`, now = today();
+    beforeEach(async () => { await call('PUT', '/api/cash/settings', { start: { date: from, cents: 1000000 } }); });
+
+    it('reads the balance from one holding, from its latest list on', async () => {
+      const id = await account('Brokerage', 'brokerage');
+      await hold(id, `${y - 1}-03-01`, 1); await hold(id, old, 9000);
+      await call('POST', '/api/cash/checks', { date: `${y - 1}-02-01`, of: 'fund', cents: 950000 });
+      const funds = (await plan()).follow.funds;
+      expect(funds.map((f: any) => [f.key, f.label, f.cents])).toEqual([[null, 'Brokerage', 915000], ['S:ACME', 'ACME in Brokerage', 15000], ['S:MMKT', 'MMKT in Brokerage', 900000]]);
+      expect((await follow({ accountId: id, key: 'S:MMKT' })).code).toBe(200);
+      const r = await plan();
+      expect(r.follow.fund).toMatchObject({ since: old, asOf: old, label: 'MMKT in Brokerage' });
+      expect(r.checks.map((c: any) => [c.date, c.cents, c.planned, c.from])).toEqual([[`${y - 1}-02-01`, 950000, 1000000, undefined], [old, 900000, 950000, 'MMKT in Brokerage']]);
+      expect(r.years[0].rows.at(-1)).toMatchObject({ kind: 'check', from: 'MMKT in Brokerage', balance: 900000 });
+      // Selling all of it is a real balance of 0.
+      await hold(id, now, 8000);
+      expect((await plan()).years.at(-1).end).toBe(800000);
+      await call('PUT', `/api/accounts/${id}/positions`, { date: now, positions: [{ symbol: 'ACME', quantity: 3 }] });
+      expect((await plan()).years.at(-1).end).toBe(0);
+    });
+    it('adds no row when the account agrees, and refuses a typed balance', async () => {
+      const id = await account('Savings', 'savings');
+      await call('POST', `/api/accounts/${id}/balances`, { date: old, cents: 1000050 });
+      await follow({ accountId: id, key: null });
+      const r = await plan();
+      expect(r.checks).toHaveLength(1);
+      expect(r.years[0].rows.map((x: any) => x.kind)).toEqual(['initial']);
+      expect((await call('POST', '/api/cash/checks', { date: now, of: 'fund', cents: 1 })).code).toBe(409);
+      expect((await call('POST', '/api/cash/checks', { date: from, of: 'fund', cents: 1000000 })).code).toBe(200);
+    });
+    it('keeps what it read when it stops following, and in a file', async () => {
+      const id = await account('Savings', 'savings');
+      await call('POST', `/api/accounts/${id}/balances`, { date: old, cents: 700000 });
+      await follow({ accountId: id, key: null });
+      const file = (await call('GET', '/api/cash/export')).body;
+      expect(file.cashPlan.checks).toEqual([{ date: old, of: 'fund', cents: 700000 }]);
+      expect((await call('POST', '/api/cash/import', { ...file, replace: true })).code).toBe(200);
+      expect((await plan()).checks).toMatchObject([{ cents: 700000, from: 'Savings' }]);
+      await follow(null);
+      const r = await plan();
+      expect(r.follow.fund).toBeNull();
+      expect(r.checks).toMatchObject([{ date: old, cents: 700000 }]);
+      expect(r.checks[0].from).toBeUndefined();
+    });
+    it('follows a loan account’s balance, rate, payment and day', async () => {
+      const id = await account('Boat', 'loan'), card = await account('Card', 'credit_card');
+      await call('POST', `/api/accounts/${id}/balances`, { date: old, cents: -900000 });
+      await call('PUT', `/api/accounts/${id}/loan`, { loan: { rate: 0, payment: 30000, day: 31 } });
+      await call('PUT', '/api/cash/settings', { loan: { ...loan, date: `${y - 1}-05-31`, next: `${y - 1}-06-15`, number: 1 } });
+      expect((await follow(null, { accountId: card })).code).toBe(400);
+      expect((await follow(null, { accountId: id })).code).toBe(200);
+      const rows = (await plan()).years[0].rows.filter((x: any) => x.loan !== null && x.kind !== 'initial');
+      expect(rows.slice(0, 3).map((x: any) => [x.kind, x.date, x.cents, x.loan])).toEqual([['loan', old, 0, 900000], ['scheduled', `${y - 1}-06-30`, -30000, 870000], ['scheduled', `${y - 1}-07-31`, -30000, 840000]]);
+      const saved = (await call('GET', '/api/cash/export')).body.cashPlan.loan;
+      expect(saved).toMatchObject({ rate: 0, payment: 30000, next: `${y - 1}-06-30` });
+      expect(saved.day).toBeUndefined();
+    });
+    it('forgets a deleted account, so a new one doesn’t take its place', async () => {
+      const id = await account('Savings', 'savings');
+      await call('POST', `/api/accounts/${id}/balances`, { date: old, cents: 700000 });
+      await follow({ accountId: id, key: null });
+      await call('DELETE', `/api/accounts/${id}`);
+      const again = await account('Other', 'savings');
+      await call('POST', `/api/accounts/${again}/balances`, { date: old, cents: 5 });
+      expect(await plan()).toMatchObject({ checks: [], follow: { fund: null }, settings: { follow: { fund: null } } });
+    });
+  });
 });
