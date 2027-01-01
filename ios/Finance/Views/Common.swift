@@ -107,9 +107,11 @@ struct Meter: View {
 struct Hero: View {
     let title: String
     let amount: String
+    /// It's one of several figures to pick from, and the one that's picked.
+    var isPicked = false
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).pickedLabel(isPicked)
             Text(amount).font(.system(.largeTitle, weight: .bold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -117,6 +119,10 @@ struct Hero: View {
 }
 
 extension View {
+    /// The name over a figure. It takes the chosen color while that figure is picked.
+    func pickedLabel(_ isPicked: Bool) -> some View {
+        fontWeight(isPicked ? .semibold : .regular).foregroundStyle(isPicked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+    }
     /// Covers this while the app is locked, and in the app switcher. A sheet sits above the rest of the app, so each one needs its own.
     func lockable() -> some View { modifier(Lockable()) }
 }

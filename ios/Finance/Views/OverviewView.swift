@@ -93,7 +93,7 @@ private struct NetWorthCard: View {
     var body: some View {
         let at = current
         VStack(alignment: .leading, spacing: 10) {
-            pick(.net) { Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net)) }
+            pick(.net) { Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net), isPicked: measure == .net) }
             // It compares with today, so it steps aside while another day is picked.
             if let c = o.change(measure) { ChangeLine(name: measure == .net ? nil : measure.label, owed: measure == .debts, change: c).opacity(at == nil ? 1 : 0).accessibilityHidden(at != nil) }
             HStack(spacing: 24) {
@@ -106,16 +106,16 @@ private struct NetWorthCard: View {
     }
 
     private func stat(_ m: Overview.Measure, _ at: Overview.Point?) -> some View {
-        VStack(alignment: .leading) { Text(m.label).font(.footnote).foregroundStyle(.secondary); Text(Money.whole(at?.amount(m) ?? o.amount(m))).fontWeight(.semibold).monospacedDigit() }
+        VStack(alignment: .leading) { Text(m.label).font(.footnote).pickedLabel(measure == m); Text(Money.whole(at?.amount(m) ?? o.amount(m))).fontWeight(.semibold).monospacedDigit() }
             .accessibilityElement(children: .combine)
     }
 
-    /// A figure that puts itself in the chart. The one that's there is underlined.
+    /// A figure that puts itself in the chart. The one that's there is underlined, and its label takes the chosen color.
     private func pick<Label: View>(_ m: Overview.Measure, @ViewBuilder label: () -> Label) -> some View {
         let main = Color.main
         return Button { picked = nil; measure = m } label: {
-            label().padding(.vertical, 4).contentShape(Rectangle())
-                .overlay(alignment: .bottom) { Capsule().fill(measure == m ? main : .clear).frame(height: 2) }
+            label().padding(.top, 4).padding(.bottom, 8).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Capsule().fill(measure == m ? main : .clear).frame(height: 3) }
         }
         // Without a style of its own, a tap anywhere in the row would press all three.
         .buttonStyle(.plain)
