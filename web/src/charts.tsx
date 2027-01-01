@@ -160,6 +160,8 @@ export function CashChart({ year, steps, ghost, low, cushion }: { year: number; 
           {Array.from({ length: 12 }, (_, i) => i).filter((i) => i % every === 0).map((i) => { const d = `${year}-${String(i + 1).padStart(2, '0')}-01`; return <text key={i} x={x(d)} y={h - 6}>{new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short' })}</text>; })}
           {cushion > 0 && <line x1={L} x2={w - R} y1={y(cushion)} y2={y(cushion)} stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 4" />}
           {ghost && <path d={path(ghost)} fill="none" stroke="var(--muted)" strokeWidth="2" opacity=".5" />}
+          <defs><linearGradient id="cash-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--main)" stopOpacity=".32" /><stop offset="1" stopColor="var(--main)" stopOpacity=".02" /></linearGradient></defs>
+          <path d={`${path(steps)}V${y(0)}H${x(steps[0].date)}Z`} fill="url(#cash-fill)" />
           <path d={path(steps)} fill="none" stroke="var(--main)" strokeWidth="2" strokeLinejoin="round" />
           {cur && <line x1={x(cur)} x2={x(cur)} y1={T} y2={h - B} className="axis" />}
           <circle cx={x(low.date)} cy={y(low.v)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" />
