@@ -65,6 +65,12 @@ What the importer does for you:
 
 A holdings file replaces the account's holdings as of its date. Earlier lists are kept as history. You can also edit by hand: on the **Investments** page, **Edit** changes how much each account holds, or removes it, and **Add a holding** adds one. Changes count from today. Open an account there to see its own breakdown.
 
+## Overview
+
+Choose **Net worth**, **Assets** or **Debts** above the chart to see that one over time. The debts line starts on the first day a debt has a balance.
+
+An account you've paid off or closed can be marked **Closed** under **Edit account**. Give it a final balance of 0 first, or its last balance keeps counting. Its history stays in the chart, and **Closed accounts** lists it only when it had a balance in the time range you chose.
+
 ## Update balances
 
 The **Overview** says when accounts need an update. **Update balances** lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.

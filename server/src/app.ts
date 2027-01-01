@@ -117,12 +117,20 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 - months, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(last, +d.slice(8)))!;
   };
+  const ALL = '1900-01-01';
   app.get('/api/overview', async (req) => {
     const range = (req.query as any).range ?? 'all', now = today(), v = new Valuer(db);
     const current = v.totals(now), goal = retirementGoal(db, v, now);
-    const from = ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? '1900-01-01';
+    const from = ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? ALL;
     const series = v.changeDates(from, now).map((d) => v.totals(d)).filter((t) => t.known);
-    const known = v.changeDates('1900-01-01', now, Infinity);
+    // Before the first debt was added, what was owed is unknown, not zero. The same goes for assets.
+    const since = (side: 'assets' | 'debts') => {
+      const first = v.accounts.filter((l) => isDebt(l.account.kind) === (side === 'debts')).map((l) => v.firstDay(l)).filter((d) => d !== null).sort()[0];
+      return series.find((p) => p[side] !== 0 || (first && p.date >= first))?.date ?? null;
+    };
+    // A closed account matters to a time range only if it had a balance in it. One that never had any is listed under all time, so it can still be found.
+    const inRange = (l: Valuer['accounts'][number]) => !l.account.closed || from === ALL || v.heldAnything(l, from, now);
+    const known = v.changeDates(ALL, now, Infinity);
     const change = (label: string, d: string, slack: number) => {
       // Without a figure from around that day, "1 month" would really be comparing with something much older.
       const nearest = known.filter((x) => x <= d).at(-1);
@@ -132,7 +140,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       return then.known ? { label, since: d, cents: current.net - then.net, pct: then.net > 0 ? (current.net - then.net) / then.net : null, newAccounts: current.known - then.known } : null;
     };
     return {
-      ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => summarize(v, l, now)), series,
+      ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => ({ ...summarize(v, l, now), inRange: inRange(l) })), series, since: { assets: since('assets'), debts: since('debts') },
       changes: [change('1 month', back(now, 1), 10), change('This year', `${+now.slice(0, 4) - 1}-12-31`, 31), change('1 year', back(now, 12), 45)].filter(Boolean),
       why: latestChange(v, now),
       // A list, because that's what older iPhone apps read.

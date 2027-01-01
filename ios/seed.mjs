@@ -26,6 +26,9 @@ const retirement = await add('401(k)', 'retirement', (i) => 110000 + 2400 * i + 
 await add('House', 'property', (i) => 410000 + 900 * i);
 const mortgage = await add('Home loan', 'mortgage', (i) => -(302000 - 650 * i));
 await add('Travel card', 'credit_card', (i) => -(700 + 400 * Math.abs(Math.sin(i))));
+// Paid off more than a year ago, so only the longer time ranges list it.
+const car = await add('Car loan', 'loan', (i) => -Math.max(0, 9800 - 700 * i));
+await call('PATCH', `/accounts/${car}`, { closed: true });
 await call('PUT', `/accounts/${brokerage}/positions`, { positions: [{ symbol: 'VTI', name: 'Total Stock Market ETF', quantity: 240, price: 330.5 }, { symbol: 'ACME', name: 'Acme Corp', quantity: 120.5, price: 251.2 }, { symbol: '', name: 'Cash', quantity: 1830.44 }] });
 await call('PUT', `/accounts/${retirement}/positions`, { positions: [{ symbol: '', name: 'Target Date 2050 Trust', quantity: 6120.114, price: 32.75 }] });
 

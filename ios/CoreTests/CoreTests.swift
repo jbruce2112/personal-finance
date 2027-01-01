@@ -19,6 +19,22 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try d.request(c.accounts))
     }
 
+    func testOverviewMeasures() throws {
+        func overview(_ extra: String, _ inRange: String) throws -> Overview {
+            try Client.decode(Data(#"{"net":700,"assets":1000,"debts":-300,"byGroup":{},"changes":[],"goals":[],"series":[{"date":"2030-01-01","net":900,"assets":900,"debts":0},{"date":"2030-02-01","net":700,"assets":1000,"debts":-300}],"accounts":[{"id":1,"name":"Car","kind":"loan","closed":true,"group":"debt","cents":0,"asOf":null\#(inRange)},{"id":2,"name":"Card","kind":"credit_card","closed":false,"group":"debt","cents":-300,"asOf":null}]\#(extra)}"#.utf8))
+        }
+        let o = try overview(#","since":{"assets":"2030-01-01","debts":"2030-02-01"}"#, #","inRange":false"#)
+        XCTAssertEqual(o.points(.net).map { $0.amount(.net) }, [900, 700])
+        XCTAssertEqual(o.points(.assets).map { $0.amount(.assets) }, [900, 1000])
+        XCTAssertEqual(o.points(.debts).map { $0.amount(.debts) }, [300])
+        XCTAssertEqual(o.closedAccounts.count, 0)
+        XCTAssertEqual(try overview(#","since":{"assets":null,"debts":null}"#, #","inRange":true"#).points(.debts).count, 0)
+        // An older server says neither, so everything shows.
+        let old = try overview("", "")
+        XCTAssertEqual(old.points(.debts).count, 2)
+        XCTAssertEqual(old.closedAccounts.map(\.id), [1])
+    }
+
     func testChanges() throws {
         let c: Changes = try Client.decode(Data(#"{"by":"month","earlier":true,"periods":[{"id":"2030-01","from":"2029-12-31","to":"2030-01-31","cents":0,"parts":[]},{"id":"2030-02","from":"2030-01-31","to":"2030-02-28","cents":900,"parts":[{"id":"added","cents":-300,"items":[{"label":"Bank","cents":-300,"account":1}]},{"id":"unknown","cents":200,"items":[{"label":"Fund","cents":200,"account":2,"since":"2029-11-02"}]},{"id":"tracked","cents":1000,"items":[]},{"id":"later","cents":0,"items":[]}]},{"id":"2030-03","from":"2030-02-28","to":"2030-03-15","cents":0,"parts":[]}]}"#.utf8))
         XCTAssertEqual(c.shown(nil)?.id, "2030-02")
@@ -144,7 +160,11 @@ final class CoreTests: XCTestCase {
         c.token = try await c.signIn(password: "made-up-password")
 
         let o: Overview = try await c.send("GET", "/overview?range=all")
-        XCTAssertEqual(o.accounts.count, 7)
+        XCTAssertEqual(o.accounts.count, 8)
+        XCTAssertEqual(o.closedAccounts.map(\.name), ["Car loan"])
+        let year: Overview = try await c.send("GET", "/overview?range=1y")
+        XCTAssertEqual(year.closedAccounts.count, 0)
+        XCTAssertEqual(o.points(.debts).last?.amount(.debts), o.amount(.debts))
         XCTAssertEqual(o.backupFailed, false)
         XCTAssertEqual(o.net, o.assets + o.debts)
         XCTAssertGreaterThan(o.series.count, 30)
