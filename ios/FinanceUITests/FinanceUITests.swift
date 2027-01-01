@@ -12,9 +12,9 @@ final class FinanceUITests: XCTestCase {
 
         let address = app.textFields["Server address"]
         XCTAssertTrue(address.waitForExistence(timeout: 30))
-        address.tap(); address.typeText("localhost:8080")
+        type("localhost:8080", into: address)
         let password = app.secureTextFields["Password"]
-        password.tap(); password.typeText("made-up-password")
+        type("made-up-password", into: password)
         picture("1 Sign in")
         app.buttons["Sign in"].tap()
 
@@ -46,7 +46,7 @@ final class FinanceUITests: XCTestCase {
         text("Update balances").tap()
         let savings = app.textFields["Balance of Emergency savings"]
         XCTAssertTrue(savings.waitForExistence(timeout: 10))
-        savings.tap(); savings.typeText("24000")
+        type("24000", into: savings)
         app.buttons["Next"].tap()
         let checking = app.textFields["Balance of Everyday checking"]
         checking.typeText("5900.25")
@@ -104,7 +104,7 @@ final class FinanceUITests: XCTestCase {
         app.buttons["Update balance"].tap()
         let amount = app.textFields["Amount you owe"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        amount.tap(); amount.typeText("432.10")
+        type("432.10", into: amount)
         picture("4 Update balance")
         app.buttons["Save"].tap()
         XCTAssertTrue(text("$432.10").waitForExistence(timeout: 10))
@@ -140,7 +140,7 @@ final class FinanceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Mark as closed"].exists)
         app.buttons["Update balance"].tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        amount.tap(); amount.typeText("0")
+        type("0", into: amount)
         app.buttons["Save"].tap()
         let close = app.buttons["Mark as closed"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))
@@ -173,7 +173,7 @@ final class FinanceUITests: XCTestCase {
         enter.tap()
         let real = app.textFields["Real balance"]
         XCTAssertTrue(real.waitForExistence(timeout: 5))
-        real.tap(); real.typeText("9876")
+        type("9876", into: real)
         picture("7b Real balance")
         app.buttons["Save"].tap()
         XCTAssertTrue(real.waitForNonExistence(timeout: 10))
@@ -251,6 +251,16 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(address.waitForExistence(timeout: 10))
+    }
+
+    /// On a slow machine the first tap can come before the screen takes it, so tap until the box has the cursor.
+    @MainActor private func type(_ s: String, into box: XCUIElement) {
+        for _ in 0..<4 {
+            box.tap()
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: box)
+            if XCTWaiter.wait(for: [ready], timeout: 8) == .completed { break }
+        }
+        box.typeText(s)
     }
 
     /// iOS offers to save the password, on a sheet that covers the app.
