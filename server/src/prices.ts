@@ -45,7 +45,7 @@ export function quoteSymbol(key: string, sec?: Security): string | null {
 export interface RefreshResult { updated: number; failed: { key: string; reason: string }[]; at: string }
 
 export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promise<RefreshResult> {
-  const now = today(), v = new Valuer(db);
+  const now = today(), v = Valuer.of(db);
   const held = new Map<string, { since: string; price: number | null }>();
   for (const l of v.accounts) {
     if (l.account.closed) continue;

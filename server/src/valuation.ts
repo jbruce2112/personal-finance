@@ -5,7 +5,7 @@ import { amortizes, dueDays, payDown, type LoanTerms } from './loans.js';
 export interface Account { id: number; name: string; institution: string; kind: Kind; closed: number; area: string | null; loan: LoanTerms | null }
 export interface PositionRow { key: string; symbol: string; name: string; quantity: number; price: number | null; factor: number; cost_cents: number | null }
 export interface Anchor { date: string; id: number; cents?: number; set?: PositionRow[] }
-export interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[]; index: HousePoints | null }
+export interface Loaded { account: Account; anchors: Anchor[]; txns: { date: string; cents: number }[]; /** What the first n transactions add up to, by n. */ sums: number[]; index: HousePoints | null }
 
 /** Last index with date <= d, or -1. */
 export function lastOn(a: { date: string }[], d: string): number {
@@ -27,6 +27,20 @@ export class Valuer {
   readonly accounts: Loaded[];
   private prices = new Map<string, { date: string; price: number }[]>();
   private splits = new Map<string, { date: string; ratio: number }[]>();
+  /** Worked out once for each balance of a loan, because charts ask for hundreds of days. */
+  private unpaid = new Map<Anchor, string>();
+  private payments = new Map<Anchor, { date: string; owed: number }[]>();
+
+  private static latest = new WeakMap<Db, { changes: number; valuer: Valuer }>();
+  /** The same one again until something is saved. Inside a transaction it's always a new one, because that can still be undone. */
+  static of(db: Db): Valuer {
+    if (db.inTransaction) return new Valuer(db);
+    const { changes } = db.prepare('SELECT total_changes() changes').get() as { changes: number }, last = Valuer.latest.get(db);
+    if (last?.changes === changes) return last.valuer;
+    const valuer = new Valuer(db);
+    Valuer.latest.set(db, { changes, valuer });
+    return valuer;
+  }
 
   constructor(db: Db) {
     const anchors = new Map<number, Anchor[]>(), txns = new Map<number, { date: string; cents: number }[]>();
@@ -42,13 +56,17 @@ export class Valuer {
     }
     for (const s of db.prepare('SELECT key, date, ratio FROM splits ORDER BY date').all() as any[]) push(this.splits as Map<any, any[]>, s.key, s);
     const areas = new Map((db.prepare("SELECT code, points FROM house_areas WHERE code IN (SELECT area FROM accounts WHERE kind = 'property')").all() as { code: string; points: string }[]).map((a) => [a.code, JSON.parse(a.points) as HousePoints]));
-    this.accounts = (db.prepare('SELECT id, name, institution, kind, closed, area, loan FROM accounts ORDER BY id').all() as (Account & { loan: string | null })[]).map((r) => ({ ...r, loan: r.loan && amortizes(r.kind) ? JSON.parse(r.loan) as LoanTerms : null })).map((account) => ({
-      account,
-      // Stable sort keeps holdings after balances on the same day, so holdings win.
-      anchors: (anchors.get(account.id) ?? []).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
-      txns: isInvestment(account.kind) ? [] : (txns.get(account.id) ?? []),
-      index: account.kind === 'property' && account.area ? (areas.get(account.area) ?? null) : null,
-    }));
+    this.accounts = (db.prepare('SELECT id, name, institution, kind, closed, area, loan FROM accounts ORDER BY id').all() as (Account & { loan: string | null })[]).map((r) => ({ ...r, loan: r.loan && amortizes(r.kind) ? JSON.parse(r.loan) as LoanTerms : null })).map((account) => {
+      const own = isInvestment(account.kind) ? [] : (txns.get(account.id) ?? []), sums = [0];
+      for (const t of own) sums.push(sums.at(-1)! + t.cents);
+      return {
+        account,
+        // Stable sort keeps holdings after balances on the same day, so holdings win.
+        anchors: (anchors.get(account.id) ?? []).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+        txns: own, sums,
+        index: account.kind === 'property' && account.area ? (areas.get(account.area) ?? null) : null,
+      };
+    });
   }
 
   /** How many shares one share held at the end of `from` has become by the end of `to`. */
@@ -108,6 +126,11 @@ export class Valuer {
    * win up to the last one before the next anchor, and a payment made up to 15 days early still counts as that month's.
    */
   private unpaidFrom(l: Loaded, i: number): string {
+    const a = l.anchors[i], known = this.unpaid.get(a) ?? this.findUnpaid(l, i);
+    this.unpaid.set(a, known);
+    return known;
+  }
+  private findUnpaid(l: Loaded, i: number): string {
     const a = l.anchors[i], until = l.anchors[i + 1]?.date ?? '9999', known = l.txns.filter((t) => t.date > a.date && t.date <= until);
     if (!known.length) return a.date;
     const last = known.at(-1)!.date, paid = known.findLast((t) => t.cents > 0)?.date, [due] = dueDays(l.account.loan!, last);
@@ -117,19 +140,28 @@ export class Valuer {
   /** The loan's own payments by `d`: what they come to, given what's known by then, and the day of the last one. */
   private paidDown(l: Loaded, i: number, d: string, cents: number): { cents: number; last: string | null } {
     if (!l.account.loan || cents >= 0) return { cents, last: null };
-    const p = payDown(l.account.loan, -cents, this.unpaidFrom(l, i), d);
-    return { cents: 0 - p.owed, last: p.last };
+    // Once the loan's own payments begin there are no more transactions, so `cents` is the same for every later day.
+    const a = l.anchors[i], from = this.unpaidFrom(l, i);
+    if (d <= from) return { cents, last: null };
+    let list = this.payments.get(a);
+    if (!list) this.payments.set(a, list = payDown(l.account.loan, -cents, from, l.anchors[i + 1]?.date));
+    const p = list[lastOn(list, d)];
+    return p ? { cents: 0 - p.owed, last: p.date } : { cents, last: null };
+  }
+
+  /** What the transactions after one day, up to the end of a later one, add up to. */
+  private moves(l: Loaded, after: string, upTo: string): number {
+    return l.sums[lastOn(l.txns, upTo) + 1] - l.sums[lastOn(l.txns, after) + 1];
   }
 
   value(l: Loaded, d: string): number | null {
     const { anchors, txns } = l;
-    const sum = (after: string, upTo: string) => txns.reduce((s, t) => (t.date > after && t.date <= upTo ? s + t.cents : s), 0);
     const i = lastOn(anchors, d), a = anchors[i];
-    if (a) return a.set ? this.positions(l, d)!.rows.reduce((s, p) => s + this.positionCents(p, d), 0) : this.paidDown(l, i, d, this.moved(l, a, d) + sum(a.date, d)).cents;
+    if (a) return a.set ? this.positions(l, d)!.rows.reduce((s, p) => s + this.positionCents(p, d), 0) : this.paidDown(l, i, d, this.moved(l, a, d) + this.moves(l, a.date, d)).cents;
     // Without any known balance, transactions only say how it changed, not what it is.
     const first = anchors[0];
     if (first?.cents === undefined || !txns.length || txns[0].date > d) return null;
-    return first.cents - sum(d, first.date);
+    return first.cents - this.moves(l, d, first.date);
   }
 
   /** The first day this account has a value. */
@@ -144,17 +176,17 @@ export class Valuer {
     return [from, ...l.anchors.map((a) => a.date), ...l.txns.map((t) => t.date)].some((d) => d >= from && d <= to && !!this.value(l, d));
   }
 
-  /** When this account was last known for certain. */
-  asOf(l: Loaded): string | null {
+  /** When this account was last known for certain, by `d`. A bank can date a transaction a few days ahead. */
+  asOf(l: Loaded, d: string): string | null {
     if (!l.anchors.length) return null;
-    const a = l.anchors.at(-1)?.date ?? '', t = l.txns.at(-1)?.date ?? '';
-    return (a > t ? a : t) || null;
+    const a = l.anchors.at(-1)!.date, t = l.txns.at(-1)?.date ?? '', last = a > t ? a : t;
+    return last < d ? last : d;
   }
 
   /** The latest payment a loan has counted by itself by `d`, since its latest balance or transaction. */
   lastPaid(l: Loaded, d: string): string | null {
     const i = lastOn(l.anchors, d), a = l.anchors[i];
-    return a?.cents === undefined ? null : this.paidDown(l, i, d, l.txns.reduce((s, t) => (t.date > a.date && t.date <= d ? s + t.cents : s), a.cents)).last;
+    return a?.cents === undefined ? null : this.paidDown(l, i, d, a.cents + this.moves(l, a.date, d)).last;
   }
 
   totals(d: string) {

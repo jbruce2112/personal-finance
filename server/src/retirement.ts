@@ -108,7 +108,7 @@ export function retirementGoal(db: Db, v: Valuer, date: string) {
 export function retirementRoutes(app: FastifyInstance, db: Db) {
   const saved = () => savedRetirement(db);
   const look = (r: Retirement) => {
-    const date = today(), v = new Valuer(db), birthYear = getSetting<number | null>(db, 'birthYear', null), facts = factsOf(v, date), own = saved();
+    const date = today(), v = Valuer.of(db), birthYear = getSetting<number | null>(db, 'birthYear', null), facts = factsOf(v, date), own = saved();
     const track = getSetting<Tracked | null>(db, 'retirementTrack', null);
     return { ...facts, birthYear, limits: LIMITS, track: track && pace(track, v, date), result: birthYear === null ? null : forOldApps(retire(r, { ...facts, birthYear }, own ? [own.growth] : [])) };
   };
@@ -124,7 +124,7 @@ export function retirementRoutes(app: FastifyInstance, db: Db) {
   /** Keeps a copy of the projection as it is now, so later edits and balances can't move it. */
   app.put('/api/retirement/track', body({ on: { type: 'boolean' } }, ['on']), async (req) => {
     if (!(req.body as { on: boolean }).on) { setSetting(db, 'retirementTrack', null); return { ok: true }; }
-    const r = saved(), date = today(), v = new Valuer(db), birthYear = getSetting<number | null>(db, 'birthYear', null);
+    const r = saved(), date = today(), v = Valuer.of(db), birthYear = getSetting<number | null>(db, 'birthYear', null);
     if (!r || birthYear === null) throw new HttpError(409, 'Save your retirement figures first.');
     const points = trackable(r, { ...factsOf(v, date), birthYear });
     if (points.length < 2) throw new HttpError(409, 'Your target age has arrived, so there is nothing ahead to track.');

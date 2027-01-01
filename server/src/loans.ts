@@ -24,16 +24,16 @@ export function pay(t: LoanTerms, owed: number) {
   return { interest, principal: Math.min(owed, t.payment - interest) };
 }
 
-/** What's left of `owed`, known at the end of `from`, after the payments due by `d`, and the day of the last one. */
-export function payDown(t: LoanTerms, owed: number, from: string, d: string): { owed: number; last: string | null } {
-  let last: string | null = null;
-  if (owed > 0) for (const due of dueDays(t, from)) {
-    if (due > d) break;
+/** The payments on what's `owed` at the end of `from`, with what's left after each, until it's paid off or the day `to`. */
+export function payDown(t: LoanTerms, owed: number, from: string, to = '9999'): { date: string; owed: number }[] {
+  const out: { date: string; owed: number }[] = [];
+  if (owed > 0) for (const date of dueDays(t, from)) {
+    if (date > to) break;
     owed -= pay(t, owed).principal;
-    last = due;
+    out.push({ date, owed });
     if (owed <= 0) break;
   }
-  return { owed, last };
+  return out;
 }
 
 /** What an account page shows: what the next payment does, and the day of the last one if nothing changes. */
@@ -55,7 +55,7 @@ export function loanRoutes(app: FastifyInstance, db: Db) {
     rate: { type: 'number', minimum: 0, maximum: 1 }, payment: { type: 'integer', minimum: 1, maximum: 1e11 }, day: { type: 'integer', minimum: 1, maximum: 31 } } };
   app.put('/api/accounts/:id/loan', body({ loan: terms }, ['loan']), async (req) => {
     const id = Number((req.params as any).id), { loan } = req.body as { loan: LoanTerms | null };
-    const l = new Valuer(db).accounts.find((x) => x.account.id === id);
+    const l = Valuer.of(db).accounts.find((x) => x.account.id === id);
     if (!l) throw new HttpError(404, 'That account no longer exists.');
     if (loan) {
       if (!amortizes(l.account.kind)) throw new HttpError(400, 'Only a loan or mortgage can pay itself down.');

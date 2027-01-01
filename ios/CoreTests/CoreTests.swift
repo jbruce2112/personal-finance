@@ -123,6 +123,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Money.whole(nil), "–")
         XCTAssertEqual(Money.exact(-1_234_05), "−$1,234.05")
         XCTAssertEqual(Money.signed(100_00), "+$100")
+        XCTAssertEqual([Money.signed(50), Money.signed(49), Money.signed(0)], ["+$1", "$0", "$0"])
         XCTAssertEqual(Money.price(0.000123), "$0.000123")
         XCTAssertEqual(Money.price(251.2), "$251.20")
         XCTAssertEqual([0, 950_00, 1_250_000_00, 2_500_00, 999_960_00, 25_000_000_00, -500_000_00].map { Money.compact($0) }, ["$0", "$950", "$1.25M", "$2.5K", "$1M", "$25M", "−$500K"])
@@ -163,6 +164,9 @@ final class CoreTests: XCTestCase {
         let years = [year(2030, [row("initial", "2030-01-01", 9), row("scheduled", "2030-02-01", 3, #","interest":500,"paysOff":true"#)]), year(2031, [row("initial", "2031-01-01", 3), row("check", "2031-02-01", 3, #","planned":700"#)])]
         func page(_ today: String) throws -> CashPage { try Client.decode(Data(#"{"today":"\#(today)","settings":{"start":{"date":"2030-01-01","cents":9},"cushion":0,"loan":null,"years":{}},"payoff":null,"years":[\#(years.joined(separator: ","))]}"#.utf8)) }
         XCTAssertEqual(try page("2030-01-15").year(nil)?.year, 2030)
+        XCTAssertNil(try page("2030-02-01").follow)
+        let follow: CashPage.Follow = try Client.decode(Data(#"{"fund":{"accountId":1,"key":null,"label":"Savings","since":"2030-01-01","asOf":"2030-02-01"},"loan":null,"funds":[],"loans":[]}"#.utf8))
+        XCTAssertEqual([follow.fund?.label, follow.fund?.asOf], ["Savings", "2030-02-01"])
         XCTAssertEqual(CashPage.Under(count: 2, first: "2030-03-01", today: nil).note(cushion: 500_000), "Below your $5,000 cushion after 2 events, first on Mar 1, 2030.")
         XCTAssertEqual(CashPage.Under(count: 1, first: "2030-01-15", today: true).note(cushion: 500_000), "Below your $5,000 cushion today.")
         XCTAssertEqual(CashPage.Under(count: 2, first: "2030-01-15", today: true).note(cushion: 500_000), "Below your $5,000 cushion today, and after 1 event still to come.")

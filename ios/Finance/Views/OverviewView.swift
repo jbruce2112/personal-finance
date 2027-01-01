@@ -84,7 +84,16 @@ private struct NetWorthCard: View {
     @Binding var measure: Overview.Measure
     @State private var picked: Date?
 
-    private var points: [(date: Date, point: Overview.Point)] { o.points(measure).compactMap { p in Day.date(p.date).map { ($0, p) } } }
+    /// Worked out here and not in `body`, which runs again for every move of a finger over the chart.
+    private let points: [(date: Date, point: Overview.Point)]
+
+    init(o: Overview, range: Binding<String>, measure: Binding<Overview.Measure>) {
+        self.o = o
+        _range = range
+        _measure = measure
+        points = o.points(measure.wrappedValue).compactMap { p in Day.date(p.date).map { ($0, p) } }
+    }
+
     private var current: Overview.Point? {
         guard let picked else { return nil }
         return points.min { abs($0.date.timeIntervalSince(picked)) < abs($1.date.timeIntervalSince(picked)) }?.point

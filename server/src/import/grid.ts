@@ -152,7 +152,7 @@ export function readGrid(section: GridSection, defaultHint: string, filename: st
       return c !== undefined && !!parsePeriod(grid.slice(i + 1).find(filled)?.[c] ?? '');
     });
   }
-  const width = Math.max(...grid.map((r) => r.length));
+  const width = grid.reduce((w, r) => Math.max(w, r.length), 0);
   res.headers = head >= 0 ? grid[head] : [];
   res.signature = createHash('sha1').update(head >= 0 ? res.headers.map(normText).join('|') : `none:${width}`).digest('hex').slice(0, 16);
   res.headers = Array.from({ length: width }, (_, i) => res.headers[i] || `Column ${i + 1}`);

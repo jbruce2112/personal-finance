@@ -149,3 +149,50 @@ it('looks prices up a few at a time', async () => {
   const r = await refreshPrices(db, async () => { most = Math.max(most, ++now); await new Promise((f) => setTimeout(f, 5)); now--; return { currency: 'USD', closes: [{ date: T, price: 11 }] }; });
   expect([r.updated, most, net()]).toEqual([20, 6, 220]);
 });
+
+describe('the review of 2027-01-01', () => {
+  it('says what is wrong with a file of a few bytes', async () => {
+    await expect(preview('a.csv', 'ab')).rejects.toThrow('No columns were found');
+  });
+  it('reads a file with more rows than a function takes arguments', async () => {
+    const p = await preview('Long.csv', `Date,Description,Amount\n${Array.from({ length: 130_000 }, (_, i) => `${ago(i % 900)},Shop ${i},-1`).join('\n')}\n`);
+    expect(p.totals.new).toBe(130_000);
+  }, 30_000);
+  it('does not take the name off an account', async () => {
+    const { id } = await call('POST', '/api/accounts', { name: ' Bank ', kind: 'checking', cents: 100 });
+    expect(await call('PATCH', `/api/accounts/${id}`, { name: '   ' })).toEqual({ error: 'Give the account a name.' });
+    expect(await call('POST', '/api/accounts', { name: '  ', kind: 'checking' })).toEqual({ error: 'Give the account a name.' });
+    expect((await call('GET', '/api/overview')).accounts.map((a: any) => a.name)).toEqual(['Bank']);
+  });
+  it('is never up to date as of a day that is still to come', async () => {
+    const { id } = await call('POST', '/api/accounts', { name: 'Bank', kind: 'checking', cents: 100, date: ago(40) });
+    db.prepare("INSERT INTO transactions (account_id, date, cents, payee, source) VALUES (?, ?, 5, 'Bill', 'csv:x')").run(id, ago(-3));
+    expect((await call('GET', `/api/accounts/${id}`)).asOf).toBe(T);
+  });
+  it('names a coin in the cash plan so that saving it again keeps it a coin', async () => {
+    await call('PUT', '/api/cash/settings', { start: { date: `${T.slice(0, 4)}-01-01`, cents: 0 } });
+    const event = { date: `${T.slice(0, 4)}-12-01`, kind: 'vest', symbol: 'ETH-USD', shares: 2, keep: 0.5 }, { ids } = await call('POST', '/api/cash/events', event);
+    const { symbol } = (await call('GET', '/api/cash')).stocks[0];
+    await call('PUT', `/api/cash/events/${ids[0]}`, { ...event, symbol });
+    await call('PUT', '/api/cash/price', { symbol, price: 3000 });
+    expect((await call('GET', '/api/cash')).stocks).toEqual([{ key: 'C:ETH', symbol: 'ETH-USD', price: 3000, date: T }]);
+  });
+});
+
+describe('figures kept between requests', () => {
+  it('are worked out again after any change', async () => {
+    const { id } = await call('POST', '/api/accounts', { name: 'Bank', kind: 'checking', cents: 100 }), seen = async () => (await call('GET', '/api/overview')).net;
+    expect([await seen(), Valuer.of(db) === Valuer.of(db)]).toEqual([100, true]);
+    await call('POST', `/api/accounts/${id}/balances`, { cents: 250 });
+    expect(await seen()).toBe(250);
+    db.prepare('DELETE FROM balances WHERE cents = 250').run();
+    expect(await seen()).toBe(100);
+    await call('DELETE', `/api/accounts/${id}`);
+    expect(await seen()).toBe(0);
+  });
+  it('never come from a change that was undone', () => {
+    const before = Valuer.of(db).accounts.length;
+    expect(() => db.transaction(() => { db.prepare("INSERT INTO accounts (name, kind) VALUES ('A', 'cash')").run(); expect(Valuer.of(db).accounts.length).toBe(before + 1); throw new Error('no'); })()).toThrow('no');
+    expect(Valuer.of(db).accounts.length).toBe(before);
+  });
+});

@@ -107,7 +107,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   // ---- Overview ----
   /** A home that follows the index is as fresh as the last look at the index, even if the value was entered long ago. A loan is as fresh as the last payment it counted. */
   const asOf = (v: Valuer, l: Valuer['accounts'][number]) => {
-    const entered = v.asOf(l), checked = !entered ? null : l.index ? houseStatus(db).checked : v.lastPaid(l, today());
+    const entered = v.asOf(l, today()), checked = !entered ? null : l.index ? houseStatus(db).checked : v.lastPaid(l, today());
     return checked && checked > entered! ? checked : entered;
   };
   const summarize = (v: Valuer, l: Valuer['accounts'][number], d: string) => {
@@ -126,7 +126,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return { period: near ? range : null, since: near ? start : nearest, cents: current - then, pct: then > 0 ? (current - then) / then : null };
   };
   app.get('/api/overview', async (req) => {
-    const range = (req.query as any).range ?? 'all', now = today(), v = new Valuer(db);
+    const range = (req.query as any).range ?? 'all', now = today(), v = Valuer.of(db);
     const current = v.totals(now), goal = retirementGoal(db, v, now);
     const from = startOf(range, now);
     const series = v.changeDates(from, now).map((d) => v.totals(d)).filter((t) => t.known);
@@ -173,13 +173,14 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     if (!a) throw new HttpError(404, 'That account no longer exists.');
     return a;
   };
+  const nameOf = (s: string) => { const n = s.trim(); if (!n) throw new HttpError(400, 'Give the account a name.'); return n; };
   const cents = { type: 'integer', minimum: -1e14, maximum: 1e14 };
   const notFuture = (d: string) => { if (!isoDate(+d.slice(0, 4), +d.slice(5, 7), +d.slice(8)) || d > today()) throw new HttpError(400, 'Choose a date that isn’t in the future.'); return d; };
   app.post('/api/accounts', body({ name: { type: 'string', minLength: 1, maxLength: 100 }, institution: { type: 'string', maxLength: 100 }, kind, cents, date }, ['name', 'kind']), async (req) => {
     const b = req.body as any;
     if (b.date) notFuture(b.date);
     return db.transaction(() => {
-      const id = Number(db.prepare('INSERT INTO accounts (name, institution, kind) VALUES (?, ?, ?)').run(b.name.trim(), b.institution ?? '', b.kind).lastInsertRowid);
+      const id = Number(db.prepare('INSERT INTO accounts (name, institution, kind) VALUES (?, ?, ?)').run(nameOf(b.name), b.institution ?? '', b.kind).lastInsertRowid);
       if (b.cents !== undefined) db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(id, b.date ?? today(), b.cents);
       return { id };
     })();
@@ -193,6 +194,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   };
   app.patch('/api/accounts/:id', body({ name: { type: 'string', minLength: 1, maxLength: 100 }, institution: { type: 'string', maxLength: 100 }, kind, closed: { type: 'boolean' } }), async (req) => {
     const a = need((req.params as any).id), b = req.body as any;
+    if (b.name !== undefined) b.name = nameOf(b.name);
     db.transaction(() => {
       for (const k of ['name', 'institution', 'kind', 'closed']) if (b[k] !== undefined) db.prepare(`UPDATE accounts SET ${k} = ? WHERE id = ?`).run(typeof b[k] === 'boolean' ? +b[k] : b[k], a.id);
       if (b.kind && isDebt(b.kind) !== isDebt(a.kind)) turnAround(a.id, isDebt(b.kind));
@@ -220,7 +222,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return { range, points, change: { ...changeSince(range, now, start.date, nearest, start.cents * sign, points.at(-1)!.cents * sign), added: [] } };
   };
   app.get('/api/accounts/:id', async (req) => {
-    const a = need((req.params as any).id), now = today(), v = new Valuer(db), l = v.accounts.find((x) => x.account.id === a.id)!;
+    const a = need((req.params as any).id), now = today(), v = Valuer.of(db), l = v.accounts.find((x) => x.account.id === a.id)!;
     const offset = Math.max(0, Number((req.query as any).offset) || 0);
     const priced = (h: ReturnType<Valuer['positions']>) => h?.rows.map((p) => ({ ...p, cents: v.positionCents(p, now), current: p.key === 'CASH' ? 1 : (v.price(p.key, now)?.price ?? p.price) })) ?? null;
     const positions = priced(v.positions(l, now)), last = positions ? null : v.lastPositions(l, now);
@@ -261,7 +263,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   }, ['positions']), async (req) => {
     const a = need((req.params as any).id), b = req.body as any, d = notFuture(b.date ?? today());
     if (!isInvestment(a.kind)) throw new HttpError(400, 'Only investment accounts have holdings.');
-    const v = new Valuer(db), prev = v.lastPositions(v.accounts.find((x) => x.account.id === a.id)!, d)?.rows ?? [];
+    const v = Valuer.of(db), prev = v.lastPositions(v.accounts.find((x) => x.account.id === a.id)!, d)?.rows ?? [];
     db.transaction(() => {
       const set = db.prepare('INSERT INTO position_sets (account_id, date) VALUES (?, ?)').run(a.id, d).lastInsertRowid;
       for (const p of b.positions) {
@@ -285,14 +287,14 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
 
   // ---- Holdings and prices ----
   app.get('/api/holdings', async () => {
-    const now = today(), v = new Valuer(db), out = new Map<string, any>();
+    const now = today(), v = Valuer.of(db), out = new Map<string, any>();
     const secs = new Map((db.prepare('SELECT * FROM securities').all() as Security[]).map((s) => [s.key, s]));
     const accounts: { id: number; name: string; kind: Kind; closed: boolean; cents: number; asOf: string | null; count: number | null }[] = [], addTo: { id: number; name: string }[] = [];
     let other = 0;
     for (const l of v.accounts) {
       if (!isInvestment(l.account.kind)) continue;
       const cur = v.positions(l, now), cents = v.value(l, now);
-      if (cents !== null) accounts.push({ id: l.account.id, name: l.account.name, kind: l.account.kind, closed: !!l.account.closed, cents, asOf: v.asOf(l), count: cur && new Set(cur.rows.map((p) => p.key)).size });
+      if (cents !== null) accounts.push({ id: l.account.id, name: l.account.name, kind: l.account.kind, closed: !!l.account.closed, cents, asOf: v.asOf(l, now), count: cur && new Set(cur.rows.map((p) => p.key)).size });
       if (!l.account.closed && (cur || !cents)) addTo.push({ id: l.account.id, name: l.account.name });
       if (!cur) { other += cents ?? 0; continue; }
       for (const p of cur.rows) {
@@ -330,7 +332,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   }, ['key', 'accounts']), async (req) => {
     const b = req.body as { key: string; accounts: { id: number; quantity: number }[] };
     db.transaction(() => {
-      const v = new Valuer(db);
+      const v = Valuer.of(db);
       for (const { id, quantity } of b.accounts) {
         need(id);
         const rows = held(v, id) ?? [], at = rows.findIndex((p) => p.key === b.key);
@@ -350,7 +352,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const symbol = b.symbol.trim(), name = (b.name ?? '').trim(), key = securityKey(symbol, name, a.kind);
     if (key === 'N:') throw new HttpError(400, 'Enter a ticker or a name.');
     if (!b.quantity) throw new HttpError(400, 'Enter a quantity other than 0.');
-    const v = new Valuer(db), rows = held(v, a.id);
+    const v = Valuer.of(db), rows = held(v, a.id);
     // One holding would stand in for the whole balance.
     if (!rows && v.value(v.accounts.find((x) => x.account.id === a.id)!, d)) throw new HttpError(409, 'This account only has a total balance. Open it and list everything it holds.');
     if (rows?.some((p) => p.key === key)) throw new HttpError(409, 'That account already has this holding. Use Edit beside it to change the amount.');
@@ -358,7 +360,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     if (key !== 'CASH' && b.price == null && !v.price(key, d) && !(getSetting(db, 'quotes', false) && (quoteSymbol(key, sec) || sec?.proxy_symbol))) throw new HttpError(400, 'Enter a price. There is no known one for this holding.');
     db.transaction(() => {
       if (b.price != null && key !== 'CASH') db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'manual')").run(key, d, b.price);
-      saveRows(new Valuer(db), a.id, [...(rows ?? []), { key, symbol, name, quantity: b.quantity, price: b.price ?? null, factor: 1, cost_cents: null }]);
+      saveRows(Valuer.of(db), a.id, [...(rows ?? []), { key, symbol, name, quantity: b.quantity, price: b.price ?? null, factor: 1, cost_cents: null }]);
     })();
     return { ok: true };
   });
@@ -454,7 +456,11 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
 
   // ---- Web app ----
   if (webDir && existsSync(webDir)) {
-    app.register(fastifyStatic, { root: webDir, preCompressed: true });
+    app.register(fastifyStatic, {
+      root: webDir, preCompressed: true,
+      // These have a code in their name that changes with what's in them, so a browser never has to ask again.
+      setHeaders: (res, path) => { if (/[\\/]assets[\\/]/.test(path)) res.header('cache-control', 'public, max-age=31536000, immutable'); },
+    });
     app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') || req.method !== 'GET' ? reply.code(404).send({ error: 'Not found' }) : reply.sendFile('index.html')));
   }
   return app;
