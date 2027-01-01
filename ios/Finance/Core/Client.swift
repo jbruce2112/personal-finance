@@ -48,6 +48,18 @@ func isLocal(_ host: String) -> Bool {
     return [".local", ".localdomain", ".lan", ".home", ".home.arpa", ".internal", ".ts.net"].contains { h.hasSuffix($0) }
 }
 
+/// What to check when the server can't be reached, which depends on where it is.
+func reachHint(_ server: URL) -> String {
+    let host = server.host?.lowercased() ?? ""
+    if isTailscale(host) { return "Check that Tailscale is connected on this phone and that the server is on." }
+    return isLocal(host) ? "Check that your phone is on your home Wi-Fi and that the server is on." : "Check your internet connection and that the server is on."
+}
+
+private func isTailscale(_ host: String) -> Bool {
+    let n = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+    return host.hasSuffix(".ts.net") || (n.count == 4 && n[0] == 100 && n[1].map { (64...127).contains($0) } == true && n[2] != nil && n[3] != nil)
+}
+
 /// Following a redirect could send the sign-in somewhere else, so none are followed.
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
@@ -87,13 +99,15 @@ struct Client: Sendable {
         do { (data, response) = try await session.data(for: r) } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             if slow, (error as? URLError)?.code == .timedOut { throw Problem(kind: .offline, message: "Your server is taking a long time to answer. It may still finish, so look again in a few minutes.") }
-            throw Problem(kind: .offline, message: "Can’t reach your server.")
+            throw Problem(kind: .offline, message: "Can’t reach your server. \(reachHint(server))")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code) { return data }
         if (300..<400).contains(code) { throw Problem(message: "That address sends you to another one. Enter the final address, as your browser shows it.") }
         let message = (try? JSONDecoder().decode(ServerError.self, from: data))?.error
-        throw Problem(kind: code == 401 ? .signedOut : (502...504).contains(code) ? .offline : .other, message: message ?? "The server answered \(code).")
+        // Something in front of the server answered for it.
+        if (502...504).contains(code) { throw Problem(kind: .offline, message: message ?? "Your server isn’t answering. Check that it’s on.") }
+        throw Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).")
     }
 
     func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> T {

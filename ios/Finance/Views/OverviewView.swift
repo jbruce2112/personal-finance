@@ -11,7 +11,7 @@ struct OverviewView: View {
             if o.backupFailed == true {
                 Section {
                     Label { Text("The last automatic backup didn’t work.") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.down) }.font(.subheadline)
-                    if let server = session.client?.server, let url = URL(string: "/#/settings", relativeTo: server) { Link("See backups in the web app", destination: url.absoluteURL) }
+                    if let url = session.web("/settings") { Link("See backups in the web app", destination: url) }
                 }
             }
             if o.accounts.isEmpty {

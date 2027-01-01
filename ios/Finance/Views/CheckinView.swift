@@ -3,7 +3,6 @@ import SwiftUI
 /// Every account on one screen, so a month's balances can be typed in one go.
 struct CheckinView: View {
     @Environment(Session.self) private var session
-    @State private var draft = CheckinDraft()
     /// In the order shown, for moving from box to box.
     @State private var items: [Checkin.Item] = []
     @State private var result: CheckinResult?
@@ -11,6 +10,11 @@ struct CheckinView: View {
     @State private var busy = false
     @State private var showRest = false
     @FocusState private var focused: Int?
+
+    private var draft: CheckinDraft {
+        get { session.checkin }
+        nonmutating set { session.checkin = newValue }
+    }
 
     var body: some View {
         Loaded<Checkin, _>(path: "/checkin") { c in
@@ -29,7 +33,7 @@ struct CheckinView: View {
                 Section {
                     ForEach(due) { row($0) }
                 } header: { Text("Needs an update") } footer: {
-                    Text("Enter what each account holds today. For debts, enter what you owe. Leave out any you don’t have yet." + (due.contains(where: \.hasPositions) ? " If you bought or sold something, edit the holdings in the web app." : ""))
+                    Text("Enter what each account holds today. For debts, enter what you owe. Leave out any you don’t have yet." + (due.contains(where: \.hasPositions) ? " If you bought or sold something, edit the holdings first." : ""))
                 }
             } else if result == nil {
                 Section { Text(c.accounts.isEmpty ? "There are no accounts to update yet." : "Everything is up to date. You can still change a balance below.").foregroundStyle(.secondary) }
@@ -45,7 +49,8 @@ struct CheckinView: View {
                 .disabled(busy || count == 0)
             } footer: { if let error { Text(error).foregroundStyle(Color.down) } }
         } onLoad: { c in
-            if items.isEmpty && c.items(due: true).isEmpty { showRest = true }
+            // Something typed before going back shouldn't be hidden.
+            if items.isEmpty && (c.items(due: true).isEmpty || c.items(due: false).contains(where: draft.isFilled)) { showRest = true }
             items = c.items(due: true) + c.items(due: false)
         }
         .toolbar { ToolbarItemGroup(placement: .keyboard) { keys } }
@@ -68,26 +73,26 @@ struct CheckinView: View {
     }
 
     private func row(_ i: Checkin.Item) -> some View {
-        CheckinRow(item: i, draft: draft, focused: $focused,
+        CheckinRow(item: i, draft: draft, holdings: i.hasPositions ? session.web("/holdings/\(i.id)") : nil, focused: $focused,
                    text: .init(get: { draft.typed[i.id] ?? "" }, set: { draft.typed[i.id] = $0 }),
                    same: .init(get: { draft.same.contains(i.id) }, set: { if $0 { draft.same.insert(i.id) } else { draft.same.remove(i.id) } }))
     }
 
     private func flip(_ id: Int) {
-        let t = draft.typed[id] ?? ""
-        draft.typed[id] = t.hasPrefix("-") ? String(t.dropFirst()) : "-" + t
+        draft.typed[id] = Money.flipped(draft.typed[id] ?? "")
     }
 
     private func save(_ items: [Checkin.Item]) {
         focused = nil; error = nil
-        let body: CheckinRequest
+        let body: CheckinRequest, sent = draft
         do { body = try draft.request(items) } catch { self.error = error.localizedDescription; return }
         busy = true
         Task {
             do {
                 let r: CheckinResult = try await session.run { try await $0.send("POST", "/checkin", body: body) }
                 result = r
-                draft = CheckinDraft()
+                // Unless something else was typed after leaving and coming back.
+                if draft == sent { draft = CheckinDraft() }
                 session.refresh()
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
             busy = false
@@ -95,13 +100,11 @@ struct CheckinView: View {
     }
 }
 
-private extension Account {
-    var canBeNegative: Bool { group == AccountGroup.cash.rawValue || kind == "credit_card" }
-}
-
 private struct CheckinRow: View {
     let item: Checkin.Item
     let draft: CheckinDraft
+    /// Where its holdings can be edited.
+    let holdings: URL?
     let focused: FocusState<Int?>.Binding
     @Binding var text: String
     @Binding var same: Bool
@@ -118,6 +121,7 @@ private struct CheckinRow: View {
             }
             if item.hasPositions {
                 if item.due { Toggle("Same holdings", isOn: $same).font(.subheadline).accessibilityLabel("Same holdings in \(a.name)") }
+                if let holdings { Link("Edit holdings in the web app", destination: holdings).font(.subheadline).buttonStyle(.borderless).accessibilityLabel("Edit holdings in \(a.name) in the web app") }
             } else {
                 HStack {
                     HStack(spacing: 4) {
@@ -144,7 +148,7 @@ private struct CheckinRow: View {
                 Text(d == 0 ? "No change" : Money.signed(d)).foregroundStyle(d == 0 ? Color.secondary : (d > 0) == a.isDebt ? Color.down : Color.up)
             } else if Money.cents(draft.text(item)) == nil { Text("Not a number").foregroundStyle(Color.down) }
         } else if item.due, let was = a.shown {
-            Button("No change") { text = String(format: "%.2f", Double(was) / 100) }.buttonStyle(.borderless).accessibilityLabel("No change in \(a.name)")
+            Button("No change") { text = Money.typed(was) }.buttonStyle(.borderless).accessibilityLabel("No change in \(a.name)")
         }
     }
 }
