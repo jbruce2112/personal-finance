@@ -25,10 +25,10 @@ struct FinanceApp: App {
 struct MainView: View {
     var body: some View {
         TabView {
-            NavigationStack { OverviewView() }.tabItem { Label("Overview", systemImage: "chart.line.uptrend.xyaxis") }
-            NavigationStack { RetirementView() }.tabItem { Label("Retirement", systemImage: "beach.umbrella") }
-            NavigationStack { CashView() }.tabItem { Label("Cash plan", systemImage: "calendar") }
-            NavigationStack { HoldingsView() }.tabItem { Label("Investments", systemImage: "chart.pie") }
+            Tab("Overview", systemImage: "chart.line.uptrend.xyaxis") { NavigationStack { OverviewView() } }
+            Tab("Retirement", systemImage: "beach.umbrella") { NavigationStack { RetirementView() } }
+            Tab("Cash plan", systemImage: "calendar") { NavigationStack { CashView() } }
+            Tab("Investments", systemImage: "chart.pie") { NavigationStack { HoldingsView() } }
         }
     }
 }
