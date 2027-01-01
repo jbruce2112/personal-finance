@@ -92,9 +92,17 @@ private struct AccountCard: View {
     let d: AccountDetail
     @Binding var range: String?
     @State private var picked: Date?
+    /// Worked out here and not in `body`, which runs again for every move of a finger over the chart.
+    private let points: [DayAmount]
+
+    init(d: AccountDetail, range: Binding<String?>) {
+        self.d = d
+        _range = range
+        points = d.history
+    }
 
     var body: some View {
-        let a = d.account, points = d.history, label = a.isDebt ? "Owed" : "Balance", at = picked.flatMap { points.nearest($0) }
+        let a = d.account, label = a.isDebt ? "Owed" : "Balance", at = picked.flatMap { points.nearest($0) }
         VStack(alignment: .leading, spacing: 6) {
             Hero(title: title(at), amount: Money.exact(at?.cents ?? a.shown))
             // It compares with today, so it steps aside while another day is picked.

@@ -131,7 +131,7 @@ export function changeRoutes(app: FastifyInstance, db: Db) {
   app.get('/api/changes', async (req) => {
     const { by = 'month', before } = req.query as { by?: string; before?: string };
     if (by !== 'month' && by !== 'year') throw new HttpError(400, 'Choose months or years.');
-    const v = new Valuer(db), all = [...spans(v, by, today())].filter(([id]) => !before || id < before);
+    const v = Valuer.of(db), all = [...spans(v, by, today())].filter(([id]) => !before || id < before);
     return { by, periods: all.slice(0, PAGE).map((s) => explain(v, ...s)).reverse(), earlier: all.length > PAGE };
   });
 }

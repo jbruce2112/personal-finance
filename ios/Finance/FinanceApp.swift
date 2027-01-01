@@ -5,6 +5,8 @@ struct FinanceApp: App {
     @State private var session = Session()
     @State private var lock = Lock()
     @Environment(\.scenePhase) private var phase
+    /// Screens load by themselves when they open, so they only need to load again after time away.
+    @State private var wasAway = false
 
     var body: some Scene {
         WindowGroup {
@@ -14,8 +16,8 @@ struct FinanceApp: App {
             .environment(session)
             .environment(lock)
             .onChange(of: phase) { _, now in
-                if now == .background { lock.lock() }
-                if now == .active { session.refresh() }
+                if now == .background { lock.lock(); wasAway = true }
+                if now == .active && wasAway { wasAway = false; session.refresh() }
             }
         }
     }

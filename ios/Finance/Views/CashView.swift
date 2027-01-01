@@ -20,7 +20,14 @@ struct CashView: View {
                     if let side = y.side { AmountRow(amount: Money.whole(y.sideEnd)) { Text(side) } }
                     if let loan = d.settings.loan, let owed = y.loanEnd, y.loanStart != 0 { AmountRow(amount: owed == 0 ? "Paid off" : Money.whole(owed)) { Text("\(loan.name) at the end") } }
                     // Real balances can't be in the future.
-                    if "\(y.year)-01-01" <= d.today { Button("Compare with your real balance", systemImage: "plus") { entering = y } }
+                    if let fund = d.follow?.fund {
+                        NavigationLink { CheckinView() } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Update balances")
+                                Text("The plan follows \(fund.label), last updated \(Day.label(fund.asOf))").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if "\(y.year)-01-01" <= d.today { Button("Compare with your real balance", systemImage: "plus") { entering = y } }
                 }
                 Section {
                     ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: r.balance < d.settings.cushion).listRowSeparator(.hidden, edges: .top).listRowSeparator(y.endsMonth(i) ? .visible : .hidden, edges: .bottom) }
@@ -51,7 +58,7 @@ private struct CashCard: View {
     }
 
     var body: some View {
-        let low = y.lowest, cushion = d.settings.cushion, main = Color.main
+        let points = points, low = y.lowest, cushion = d.settings.cushion, main = Color.main
         let first = Day.date("\(y.year)-01-01")!, last = Day.date("\(y.year)-12-31")!
         let at = picked.map { p in y.rows.last { $0.date <= Day.iso(p) } ?? y.rows[0] }
 

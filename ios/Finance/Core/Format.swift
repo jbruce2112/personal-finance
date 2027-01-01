@@ -9,7 +9,7 @@ enum Money {
     }
     static func whole(_ cents: Int?) -> String { cents.map { format(Double($0) / 100, 0) } ?? "–" }
     static func exact(_ cents: Int?) -> String { cents.map { format(Double($0) / 100, 2) } ?? "–" }
-    static func signed(_ cents: Int) -> String { (cents > 0 ? "+" : "") + whole(cents) }
+    static func signed(_ cents: Int) -> String { (cents >= 50 ? "+" : "") + whole(cents) }
     static func price(_ dollars: Double?) -> String { dollars.map { format($0, 2, max: $0 < 1 ? 6 : 2) } ?? "–" }
     /// Short enough for a chart axis: $1.2M.
     static func compact(_ cents: Double) -> String {
@@ -52,13 +52,12 @@ enum Day {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
-    static func label(_ iso: String?) -> String { format(iso, "MMM d, yyyy") }
-    static func month(_ iso: String?) -> String { format(iso, "MMMM yyyy") }
-    private static func format(_ iso: String?, _ pattern: String) -> String {
-        guard let iso, let d = date(iso) else { return "–" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.dateFormat = pattern
-        return f.string(from: d)
+    // Put together by hand, because a date formatter is slow to make and lists ask for hundreds of these.
+    private static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    static func label(_ iso: String?) -> String { parts(iso).map { "\(months[$0.month - 1].prefix(3)) \($0.day), \($0.year)" } ?? "–" }
+    static func month(_ iso: String?) -> String { parts(iso).map { "\(months[$0.month - 1]) \($0.year)" } ?? "–" }
+    private static func parts(_ iso: String?) -> (year: Int, month: Int, day: Int)? {
+        let p = (iso ?? "").prefix(10).split(separator: "-").compactMap { Int($0) }
+        return p.count == 3 && (1...12).contains(p[1]) ? (p[0], p[1], p[2]) : nil
     }
 }

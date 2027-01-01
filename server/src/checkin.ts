@@ -19,7 +19,7 @@ type Row = Valuer['accounts'][number];
 
 export function checkinRoutes(app: FastifyInstance, db: Db, summarize: (v: Valuer, l: Row, d: string) => Summary, saveRows: (v: Valuer, account: number, rows: PositionRow[]) => void) {
   app.get('/api/checkin', async () => {
-    const now = today(), v = new Valuer(db);
+    const now = today(), v = Valuer.of(db);
     /** The oldest price a value rests on, when it's old enough to matter: nobody would notice it otherwise. */
     const oldPrice = (l: Row) => {
       const dates = (v.positions(l, now)?.rows ?? []).filter((p) => p.key !== 'CASH' && p.quantity).map((p) => v.price(p.key, now)?.date).filter((d) => d !== undefined).sort();
@@ -42,7 +42,7 @@ export function checkinRoutes(app: FastifyInstance, db: Db, summarize: (v: Value
     const { balances = [], same = [] } = req.body as { balances?: { id: number; cents: number }[]; same?: number[] }, now = today();
     if (!balances.length && !same.length) throw new HttpError(400, 'Enter at least one balance.');
     return db.transaction(() => {
-      const v = new Valuer(db), before = v.totals(now).net;
+      const v = Valuer.of(db), before = v.totals(now).net;
       const find = (id: number) => {
         const l = v.accounts.find((x) => x.account.id === id);
         if (!l) throw new HttpError(404, 'One of these accounts no longer exists. Reload the page and try again.');
@@ -59,7 +59,7 @@ export function checkinRoutes(app: FastifyInstance, db: Db, summarize: (v: Value
         if (!held) throw new HttpError(409, `${l.account.name} no longer has a list of holdings. Reload the page and try again.`);
         saveRows(v, id, held.rows);
       }
-      return { saved: new Set([...balances.map((b) => b.id), ...same]).size, before, net: new Valuer(db).totals(now).net };
+      return { saved: new Set([...balances.map((b) => b.id), ...same]).size, before, net: Valuer.of(db).totals(now).net };
     })();
   });
 }

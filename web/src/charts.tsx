@@ -39,10 +39,10 @@ export function TimeChart({ names, points }: { names: string[]; points: { date: 
   const vals = points.map((p) => p.cents[0]), ys = ticks(Math.min(0, ...vals), Math.max(...vals, 0)), y0 = ys[0], y1 = ys.at(-1)!;
   const x = (d: string) => L + ((t(d) - t0) / (t1 - t0)) * (w - L - R), y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.cents[0]).toFixed(1)}`).join('');
-  const span = (t1 - t0) / 864e5, nx = Math.max(2, Math.min(7, Math.floor(w / 110)));
+  const span = (t1 - t0) / 864e5, nx = Math.max(2, Math.min(7, Math.floor(w / 110), span + 1));
   const xt = span > 800
     ? (() => { const a = new Date(t0).getUTCFullYear() + 1, b = new Date(t1).getUTCFullYear(), s = Math.ceil((b - a + 1) / nx) || 1; return Array.from({ length: Math.floor((b - a) / s) + 1 }, (_, i) => ({ d: `${a + i * s}-01-01`, l: String(a + i * s) })); })()
-    : Array.from({ length: nx }, (_, i) => { const d = new Date(t0 + ((t1 - t0) * i) / (nx - 1)).toISOString().slice(0, 10); return { d, l: new Date(d + 'T12:00').toLocaleDateString('en-US', span > 100 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }) }; });
+    : Array.from({ length: nx }, (_, i) => { const d = new Date(t0 + ((t1 - t0) * i) / (nx - 1)).toISOString().slice(0, 10); return { d, l: new Date(d + 'T12:00').toLocaleDateString('en-US', span / (nx - 1) > 31 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }) }; });
   const move = (clientX: number, el: Element) => {
     const px = clientX - el.getBoundingClientRect().left;
     let best = 0;

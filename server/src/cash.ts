@@ -207,6 +207,8 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     if (!k.startsWith('S:') && !k.startsWith('C:')) throw new HttpError(400, 'Enter the stock’s ticker, such as ACME.');
     return k;
   };
+  /** The ticker as someone types it. A coin keeps its ending, so that it isn't taken for a stock. */
+  const tickerOf = (key: string) => (key.startsWith('C:') ? `${key.slice(2)}-USD` : key.slice(2));
   /** Turns what was sent into a row, and says what is missing. */
   const row = (b: any, from: string): NewEvent => {
     const e: NewEvent = { date: realDay(b.date), kind: b.kind, name: (b.name ?? '').trim(), cents: null, key: null, shares: null, keep: null, project_id: null };
@@ -237,16 +239,16 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
 
   /** `drop` lowers the price of shares that haven't vested yet. */
   const run = (drop = 0, change: Partial<CashInput> = {}) => {
-    const now = today(), v = new Valuer(db);
+    const now = today(), v = Valuer.of(db);
     const price = (key: string, d: string) => { if (d < now) return v.priceThen(key, d); const p = v.price(key, now)?.price; return p === undefined ? null : d > now ? p * (1 - drop) : p; };
     const { follow } = settings(), s = ownTerms(change.settings ?? settings(), v, follow);
     return runCash({ events: events(), checks: checks(v, follow), projects: projects(), now, price, ...change, settings: s });
   };
   app.get('/api/cash', { schema: { querystring: { type: 'object', properties: { drop: { type: 'number', minimum: 0, maximum: 0.95 } } } } }, async (req) => {
-    const now = today(), v = new Valuer(db), evs = events();
+    const now = today(), v = Valuer.of(db), evs = events();
     return {
       today: now, settings: settings(), follow: choices(v, settings().follow, now), events: evs, ...run((req.query as any).drop),
-      stocks: [...new Set(evs.flatMap((e) => (e.kind === 'vest' ? [e.key!] : [])))].map((key) => ({ key, symbol: key.slice(2), price: v.price(key, now)?.price ?? null, date: v.price(key, now)?.date ?? null })),
+      stocks: [...new Set(evs.flatMap((e) => (e.kind === 'vest' ? [e.key!] : [])))].map((key) => ({ key, symbol: tickerOf(key), price: v.price(key, now)?.price ?? null, date: v.price(key, now)?.date ?? null })),
       projects: listProjects(db),
     };
   });
@@ -314,7 +316,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     if (b.date < from || b.date > today()) throw new HttpError(400, 'Choose a day from the start of the plan up to today.');
     const loan = settings().loan;
     if (b.of === 'loan' && (!loan || b.cents < 0 || b.date < loan.date)) throw new HttpError(400, loan ? 'Enter what you owe, on a day after the loan began.' : 'Add the loan first.');
-    const f = settings().follow, v = new Valuer(db), link = b.of === 'loan' ? loanOf(v, f) : fundOf(v, f);
+    const f = settings().follow, v = Valuer.of(db), link = b.of === 'loan' ? loanOf(v, f) : fundOf(v, f);
     if (link && b.date >= (b.of === 'loan' ? f.loan! : f.fund!).since) throw new HttpError(409, `The plan reads this from ${link.account.name}. Update that account instead.`);
     // One figure a day: a second one corrects the first.
     db.transaction(() => {
@@ -365,7 +367,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   // ---- Settings and prices ----
   /** Starts, keeps or ends following accounts. What was read from an account that's no longer followed stays in the plan, as if it was typed. */
   const link = (want: { fund: { accountId: number; key: string | null } | null; loan: { accountId: number } | null }, was: Follow, s: CashSettings): Follow => {
-    const v = new Valuer(db), now = today(), from = s.start?.date ?? now, later = (d: string) => (d > from ? d : from);
+    const v = Valuer.of(db), now = today(), from = s.start?.date ?? now, later = (d: string) => (d > from ? d : from);
     const fund = want.fund && (want.fund.accountId === was.fund?.accountId && want.fund.key === was.fund.key ? was.fund : { ...want.fund, since: '' });
     const loan = want.loan && (want.loan.accountId === was.loan?.accountId ? was.loan : { ...want.loan, since: '' });
     const next: Follow = { fund, loan: s.loan ? loan : null }, f = fundOf(v, next), l = loanOf(v, next);
@@ -402,13 +404,13 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
   // ---- Files ----
   app.get('/api/cash/export', async (_req, reply) => {
     // An account's figures go in as plain ones, so the file is complete without it.
-    const s = ownTerms(settings(), new Valuer(db), settings().follow), ps = projects(), items = itemsByProject(db), v = new Valuer(db), evs = events(), keys = [...new Set(evs.flatMap((e) => (e.key ? [e.key] : [])))];
+    const s = ownTerms(settings(), Valuer.of(db), settings().follow), ps = projects(), items = itemsByProject(db), v = Valuer.of(db), evs = events(), keys = [...new Set(evs.flatMap((e) => (e.key ? [e.key] : [])))];
     const cashPlan = {
       start: s.start, cushion: s.cushion, loan: s.loan && (({ day: _, ...l }) => ({ ...l, next: loanDays(s.loan!).next().value as string }))(s.loan),
       years: Object.fromEntries(Object.entries(s.years).map(([k, { target: t, ...y }]) => { const i = t?.projectId ? ps.findIndex((p) => p.id === t.projectId) : -1; return [k, { ...y, target: t && (i < 0 ? { name: t.name, cents: t.cents } : { name: ps[i].name, cents: ps[i].cents, project: i }) }]; })),
-      prices: keys.flatMap((k) => { const p = v.price(k, today()); return p ? [{ symbol: k.startsWith('C:') ? `${k.slice(2)}-USD` : k.slice(2), date: p.date, price: p.price }] : []; }),
+      prices: keys.flatMap((k) => { const p = v.price(k, today()); return p ? [{ symbol: tickerOf(k), date: p.date, price: p.price }] : []; }),
       projects: ps.map((p) => ({ name: p.name, cents: p.cents, done: !!p.done, ...(items.has(p.id) && { items: items.get(p.id) }) })),
-      events: evs.map((e) => ({ date: e.date, kind: e.kind, name: e.name, ...(e.cents !== null && { cents: e.cents }), ...(e.key && { symbol: e.key.startsWith('C:') ? `${e.key.slice(2)}-USD` : e.key.slice(2), shares: e.shares, keep: e.keep }), ...(e.project_id && { project: ps.findIndex((p) => p.id === e.project_id) }) })),
+      events: evs.map((e) => ({ date: e.date, kind: e.kind, name: e.name, ...(e.cents !== null && { cents: e.cents }), ...(e.key && { symbol: tickerOf(e.key), shares: e.shares, keep: e.keep }), ...(e.project_id && { project: ps.findIndex((p) => p.id === e.project_id) }) })),
       checks: checks(v, s.follow).map(({ date, of, cents }) => ({ date, of, cents })),
     };
     return reply.header('content-disposition', `attachment; filename="cash-plan-${today()}.json"`).send({ cashPlan });
@@ -430,7 +432,7 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
       for (const e of f.events) insert(once(row({ ...e, projectId: ids[e.project] ?? -1 }, f.start.date)));
       for (const c of f.checks ?? []) db.prepare('INSERT OR REPLACE INTO cash_checks (date, of, cents) VALUES (?, ?, ?)').run(realDay(c.date), c.of, c.cents);
       // A price the app already has is newer, or came from a better source.
-      const v = new Valuer(db);
+      const v = Valuer.of(db);
       for (const p of f.prices ?? []) if (!v.price(stockKey(p.symbol), today())) setPrice(p.symbol, realDay(p.date), p.price);
     })();
     return { events: f.events.length };

@@ -258,7 +258,7 @@ function EventDialog({ data, year, event: e, fill, close, saved }: any) {
   const from = e ?? fill ?? {}, side = data.years.some((y: any) => y.side), one = data.stocks[0];
   const [kind, setKind] = useState<string>(from.kind ?? 'amount'), [out, setOut] = useState((from.cents ?? -1) < 0), [months, setMonths] = useState('1');
   const recent = data.events.filter((x: any) => x.kind === 'vest').at(-1);
-  const [f, setF] = useState({ date: from.date ?? (year === +data.today.slice(0, 4) ? data.today : `${year}-01-01`), name: e?.name ?? '', cents: dollars(from.cents == null ? null : Math.abs(from.cents)), symbol: e?.key?.slice(2) ?? one?.symbol ?? '', shares: e?.shares ? String(e.shares) : '', keep: e?.keep ?? recent?.keep ? percent(e?.keep ?? recent.keep) : '', projectId: String(e?.project_id ?? from.projectId ?? '') });
+  const [f, setF] = useState({ date: from.date ?? (year === +data.today.slice(0, 4) ? data.today : `${year}-01-01`), name: e?.name ?? '', cents: dollars(from.cents == null ? null : Math.abs(from.cents)), symbol: data.stocks.find((s: any) => s.key === e?.key)?.symbol ?? one?.symbol ?? '', shares: e?.shares ? String(e.shares) : '', keep: e?.keep ?? recent?.keep ? percent(e?.keep ?? recent.keep) : '', projectId: String(e?.project_id ?? from.projectId ?? '') });
   const set = (k: string) => (x: any) => setF({ ...f, [k]: x.target.value });
   const payload = () => {
     const b: any = { date: f.date, kind, name: f.name };

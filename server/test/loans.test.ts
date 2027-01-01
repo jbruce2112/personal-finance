@@ -32,9 +32,9 @@ it('takes interest out first and stops at zero', async () => {
   expect(await set()).toEqual({ ok: true });
   // 1% a month: 1,000.00 → 810.00 → 618.10 → 424.28
   expect(['2030-01-20', '2030-02-04', '2030-02-05', '2030-03-05', '2030-04-20'].map(owed)).toEqual([100000, 100000, 81000, 61810, 42428]);
-  expect(payDown(terms, 100000, '2030-01-20', '2040-01-01')).toEqual({ owed: 0, last: '2030-07-05' });
+  expect(payDown(terms, 100000, '2030-01-20').at(-1)).toEqual({ owed: 0, date: '2030-07-05' });
   expect(outlook(terms, 100000, '2030-01-20')).toEqual({ next: { date: '2030-02-05', interest: 1000, principal: 19000 }, payoff: '2030-07-05' });
-  expect(payDown({ ...terms, rate: 0 }, 50000, '2030-01-20', '2030-03-05')).toEqual({ owed: 10000, last: '2030-03-05' });
+  expect(payDown({ ...terms, rate: 0 }, 50000, '2030-01-20', '2030-03-05')).toEqual([{ date: '2030-02-05', owed: 30000 }, { date: '2030-03-05', owed: 10000 }]);
 });
 
 it('carries on from a newer balance, and goes back when turned off', async () => {

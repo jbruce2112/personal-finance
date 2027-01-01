@@ -38,7 +38,7 @@ export async function parseFile(buf: Buffer, filename: string): Promise<ParsedFi
   if (buf.subarray(0, 4).toString('latin1') === '%PDF') {
     throw new ImportError('PDF statements can’t be imported. Look for a CSV, OFX or QFX download on the same site.');
   }
-  if (buf.readUInt32BE(0) === 0xd0cf11e0 && buf.length > 8) {
+  if (buf.length > 8 && buf.readUInt32BE(0) === 0xd0cf11e0) {
     throw new ImportError('This is an old .xls workbook. Open it and save it as .xlsx or CSV, then import that.');
   }
   if (buf[0] === 0x50 && buf[1] === 0x4b) {

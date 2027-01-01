@@ -89,11 +89,16 @@ struct CashPage: Decodable {
     struct Loan: Decodable { let name: String; let date: String }
     struct Settings: Decodable { let start: Start?; let cushion: Int; let loan: Loan? }
     struct Start: Decodable { let date: String }
+    /// An account the plan reads its balance from, so it isn't typed here.
+    struct Followed: Decodable { let label: String; let asOf: String }
+    struct Follow: Decodable { let fund: Followed? }
 
     let today: String
     let settings: Settings
     let years: [Year]
     let payoff: String?
+    /// An older server leaves it out.
+    let follow: Follow?
 
     /// The year that was picked. Otherwise this year while it has events left, then the next one.
     func year(_ picked: Int?) -> Year? {

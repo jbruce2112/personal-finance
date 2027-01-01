@@ -57,7 +57,7 @@ export function planRoutes(app: FastifyInstance, db: Db) {
   };
 
   app.get('/api/plan', async () => {
-    const now = today(), v = new Valuer(db), start = startOf(v, now), gs = goals(), totals = v.totals(now), track = getSetting<Tracked | null>(db, 'track', null);
+    const now = today(), v = Valuer.of(db), start = startOf(v, now), gs = goals(), totals = v.totals(now), track = getSetting<Tracked | null>(db, 'track', null);
     const holdings = new Map<string, { key: string; label: string; quantity: number; cents: number }>();
     for (const l of v.accounts) for (const p of v.positions(l, now)?.rows ?? []) {
       if (p.key === 'CASH') continue;
@@ -77,7 +77,7 @@ export function planRoutes(app: FastifyInstance, db: Db) {
     };
   });
   /** Tries a plan without saving it. */
-  app.post('/api/plan/try', body({ plan: planSchema }, ['plan']), async (req) => runPlan(startOf(new Valuer(db), today()), checkYears((req.body as any).plan), goals()));
+  app.post('/api/plan/try', body({ plan: planSchema }, ['plan']), async (req) => runPlan(startOf(Valuer.of(db), today()), checkYears((req.body as any).plan), goals()));
 
   // ---- Saved plans ----
   const insert = db.prepare('INSERT INTO scenarios (name, plan) VALUES (?, ?)');
@@ -121,7 +121,7 @@ export function planRoutes(app: FastifyInstance, db: Db) {
   app.put('/api/plan/track', body({ scenarioId: { type: ['integer', 'null'] } }, ['scenarioId']), async (req) => {
     const id = (req.body as any).scenarioId;
     if (id === null) { setSetting(db, 'track', null); return { ok: true }; }
-    const s = scenarios().find((x) => x.id === need('scenarios', id).id)!, now = today(), v = new Valuer(db);
+    const s = scenarios().find((x) => x.id === need('scenarios', id).id)!, now = today(), v = Valuer.of(db);
     // The figures are kept as they are now, so later edits to the plan can't move the target.
     const points = runPlan(startOf(v, now), s.plan, []).rows.map((r) => ({ date: r.date, net: r.net, investments: r.investments }));
     setSetting(db, 'track', { scenarioId: s.id, name: s.name, date: now, accounts: v.totals(now).known, points } satisfies Tracked);
