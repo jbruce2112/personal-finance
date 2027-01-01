@@ -147,6 +147,12 @@ extension Overview.Point {
     func amount(_ m: Overview.Measure) -> Int { m.amount(net: net, assets: assets, debts: debts) }
 }
 
+/// What a chart draws.
+struct DayAmount: Equatable { let date: Date; let cents: Int }
+extension [DayAmount] {
+    func nearest(_ d: Date) -> DayAmount? { self.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) } }
+}
+
 struct AccountDetail: Decodable {
     struct Position: Decodable, Identifiable { let id: Int; let key: String; let symbol: String; let name: String; let quantity: Double; let cents: Int; let current: Double? }
     struct Balance: Decodable, Identifiable { let id: Int; let date: String; let cents: Int }
@@ -157,23 +163,35 @@ struct AccountDetail: Decodable {
         let next: Payment?
         let payoff: String?
     }
+    /// What it was worth, or what was owed, over a time range. Missing until it's known on two days, and from an older server.
+    struct History: Decodable {
+        struct Point: Decodable { let date: String; let cents: Int }
+        /// The one asked for, or else the one the server picked.
+        let range: String
+        let points: [Point]
+        let change: Overview.Change
+    }
     let account: Account
+    let chart: History?
     let outlook: Outlook?
     let positions: [Position]?
     let balances: [Balance]
     let transactions: [Transaction]
     let transactionCount: Int
 
-    private enum Keys: String, CodingKey { case outlook, positions, balances, transactions, transactionCount }
+    private enum Keys: String, CodingKey { case chart, outlook, positions, balances, transactions, transactionCount }
     init(from decoder: Decoder) throws {
         account = try Account(from: decoder)
         let c = try decoder.container(keyedBy: Keys.self)
+        chart = try c.decodeIfPresent(History.self, forKey: .chart)
         outlook = try c.decodeIfPresent(Outlook.self, forKey: .outlook)
         positions = try c.decodeIfPresent([Position].self, forKey: .positions)
         balances = try c.decode([Balance].self, forKey: .balances)
         transactions = try c.decode([Transaction].self, forKey: .transactions)
         transactionCount = try c.decode(Int.self, forKey: .transactionCount)
     }
+    /// The amounts as people say them: what you owe is a plain number.
+    var history: [DayAmount] { (chart?.points ?? []).compactMap { p in Day.date(p.date).map { DayAmount(date: $0, cents: account.isDebt ? -p.cents : p.cents) } } }
 }
 
 struct Holdings: Decodable {

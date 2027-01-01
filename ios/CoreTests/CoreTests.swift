@@ -41,6 +41,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(old.closedAccounts.map(\.id), [1])
     }
 
+    func testAccountHistory() throws {
+        func detail(_ extra: String) throws -> AccountDetail {
+            try Client.decode(Data(#"{"id":1,"name":"Car","kind":"loan","closed":false,"group":"debt","cents":-300,"asOf":"2030-02-01","balances":[],"transactions":[],"transactionCount":0\#(extra)}"#.utf8))
+        }
+        let d = try detail(#","chart":{"range":"all","points":[{"date":"2030-01-01","cents":-90000},{"date":"2030-02-01","cents":-60000}],"change":{"period":null,"since":"2030-01-01","cents":-30000,"pct":-0.3333,"added":[]}}"#)
+        XCTAssertEqual(d.history.map(\.cents), [90000, 60000])
+        XCTAssertEqual(d.history.map { Day.iso($0.date) }, ["2030-01-01", "2030-02-01"])
+        XCTAssertEqual(d.chart?.change.amount, "▼ $300 (33.3%)")
+        XCTAssertEqual(d.history.nearest(Day.date("2030-01-20")!)?.cents, 60000)
+        // One balance, and an older server.
+        XCTAssertNil(try detail(#","chart":null"#).chart)
+        XCTAssertEqual(try detail("").history.count, 0)
+    }
+
     func testChanges() throws {
         let c: Changes = try Client.decode(Data(#"{"by":"month","earlier":true,"periods":[{"id":"2030-01","from":"2029-12-31","to":"2030-01-31","cents":0,"parts":[]},{"id":"2030-02","from":"2030-01-31","to":"2030-02-28","cents":900,"parts":[{"id":"added","cents":-300,"items":[{"label":"Bank","cents":-300,"account":1}]},{"id":"unknown","cents":200,"items":[{"label":"Fund","cents":200,"account":2,"since":"2029-11-02"}]},{"id":"tracked","cents":1000,"items":[]},{"id":"later","cents":0,"items":[]}]},{"id":"2030-03","from":"2030-02-28","to":"2030-03-15","cents":0,"parts":[]}]}"#.utf8))
         XCTAssertEqual(c.shown(nil)?.id, "2030-02")
@@ -191,6 +205,9 @@ final class CoreTests: XCTestCase {
         let _: Done = try await c.send("DELETE", "/balances/\(try XCTUnwrap(d.balances.first).id)")
         d = try await c.send("GET", "/accounts/\(card.id)")
         XCTAssertEqual(d.balances.count, 36)
+        XCTAssertEqual(d.chart?.range, "1y")
+        d = try await c.send("GET", "/accounts/\(card.id)?range=all")
+        XCTAssertGreaterThanOrEqual(d.history.count, 36)
 
         XCTAssertNil(d.outlook)
 

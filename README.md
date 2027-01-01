@@ -71,6 +71,8 @@ Choose **Net worth**, **Assets** or **Debts** above the chart to see that one ov
 
 The line under net worth says how much the chosen one changed over the time range you pick. If there's no figure from around the start of the range, it says which day it compares with instead. An **i** beside it means accounts were added since then. Press it to see which, and how much of the change they are.
 
+Open an account to see its own balance over time, with the same ranges: price changes for investments, payments on loans, and house prices for a home that follows them. The chart appears once the account has a value on two days.
+
 An account you've paid off or closed can be marked **Closed** under **Edit account**. Give it a final balance of 0 first, or its last balance keeps counting. Its history stays in the chart, and **Closed accounts** lists it only when it had a balance in the time range you chose.
 
 ## Update balances

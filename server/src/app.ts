@@ -118,10 +118,16 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return isoDate(t.getUTCFullYear(), t.getUTCMonth() + 1, Math.min(last, +d.slice(8)))!;
   };
   const ALL = '1900-01-01';
+  const startOf = (range: string, now: string) => ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? ALL;
+  /** How a figure changed since `start`, the first day of the chart. `nearest` is the last day by then with a figure. `period` is null when that isn't around the start of the range, and `since` says what it compares with instead. */
+  const changeSince = (range: string, now: string, start: string, nearest: string, then: number, current: number) => {
+    const slack = { '1m': 10, '6m': 31, ytd: 31, '1y': 45, '5y': 90 }[range], near = start === startOf(range, now) && slack !== undefined && Date.parse(start) - Date.parse(nearest) <= slack * 864e5;
+    return { period: near ? range : null, since: near ? start : nearest, cents: current - then, pct: then > 0 ? (current - then) / then : null };
+  };
   app.get('/api/overview', async (req) => {
     const range = (req.query as any).range ?? 'all', now = today(), v = new Valuer(db);
     const current = v.totals(now), goal = retirementGoal(db, v, now);
-    const from = ({ '1m': back(now, 1), '6m': back(now, 6), ytd: `${+now.slice(0, 4) - 1}-12-31`, '1y': back(now, 12), '5y': back(now, 60) } as Record<string, string>)[range] ?? ALL;
+    const from = startOf(range, now);
     const series = v.changeDates(from, now).map((d) => v.totals(d)).filter((t) => t.known);
     // Before the first debt was added, what was owed is unknown, not zero. The same goes for assets.
     const since = (side: 'assets' | 'debts') => {
@@ -139,16 +145,15 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       // Adding an old account today isn't growth, so say how many accounts the earlier figure lacks.
       return then.known ? { label, since: d, cents: current.net - then.net, pct: then.net > 0 ? (current.net - then.net) / then.net : null, newAccounts: current.known - then.known } : null;
     };
-    /** What the chosen range changed, from the day its chart starts. `period` is null when there's no figure from around the start of the range, and `since` says what it compares with instead. */
+    /** What the chosen range changed, from the day its chart starts. */
     const changeIn = (m: 'net' | 'assets' | 'debts') => {
-      const start = m === 'net' ? series[0]?.date : since(m), slack = { '1m': 10, '6m': 31, ytd: 31, '1y': 45, '5y': 90 }[range as string];
+      const start = m === 'net' ? series[0]?.date : since(m);
       if (!start || start >= now) return null;
-      const nearest = known.filter((x) => x <= start).at(-1) ?? start, near = start === from && slack !== undefined && Date.parse(start) - Date.parse(nearest) <= slack * 864e5;
       // What you owe is a plain number here, so owing more is a plus.
-      const sign = m === 'debts' ? -1 : 1, then = v.totals(start)[m] * sign, cents = current[m] * sign - then;
+      const sign = m === 'debts' ? -1 : 1, nearest = known.filter((x) => x <= start).at(-1) ?? start;
       // An old account added today isn't growth, so name the ones the earlier figure lacks.
       const added = v.accounts.map((l) => ({ name: l.account.name, cents: v.value(l, start) === null ? (v.value(l, now) ?? 0) * sign : 0 })).filter((a) => (m === 'net' ? a.cents !== 0 : a.cents > 0));
-      return { period: near ? range as string : null, since: near ? start : nearest, cents, pct: then > 0 ? cents / then : null, added };
+      return { ...changeSince(range, now, start, nearest, v.totals(start)[m] * sign, current[m] * sign), added };
     };
     return {
       ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => ({ ...summarize(v, l, now), inRange: inRange(l) })), series, since: { assets: since('assets'), debts: since('debts') },
@@ -198,6 +203,21 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     db.transaction(() => { db.prepare('DELETE FROM accounts WHERE id = ?').run(id); prunePlans(db); })();
     return { ok: true };
   });
+  /** One account's value over a time range. Null until it's known on two days, because one balance draws no line. Without a range it's the past year, or all of it when nothing changed in that year. */
+  const history = (v: Valuer, l: Valuer['accounts'][number], now: string, asked?: string) => {
+    const first = v.firstDay(l), known = v.changeDates(ALL, now, Infinity, [l]).filter((d) => first !== null && d >= first);
+    // Today is always in the list, even if nothing happened.
+    if (first === null || first >= now || (known.length === 2 && v.value(l, first) === v.value(l, now) && ![...l.anchors, ...l.txns].some((x) => x.date === now))) return null;
+    const over = (range: string) => {
+      const from = startOf(range, now);
+      return v.changeDates(from > first ? from : first, now, 260, [l]).map((d) => ({ date: d, cents: v.value(l, d)! }));
+    };
+    const year = asked ? null : over('1y'), range = asked || (year!.some((p) => p.cents !== year![0].cents) ? '1y' : 'all');
+    const points = range === '1y' && year ? year : over(range), start = points[0];
+    // What you owe is a plain number in the change, so owing more is a plus. An index has a level for every day.
+    const sign = isDebt(l.account.kind) ? -1 : 1, nearest = l.index ? start.date : known.filter((d) => d <= start.date).at(-1) ?? start.date;
+    return { range, points, change: { ...changeSince(range, now, start.date, nearest, start.cents * sign, points.at(-1)!.cents * sign), added: [] } };
+  };
   app.get('/api/accounts/:id', async (req) => {
     const a = need((req.params as any).id), now = today(), v = new Valuer(db), l = v.accounts.find((x) => x.account.id === a.id)!;
     const offset = Math.max(0, Number((req.query as any).offset) || 0);
@@ -205,6 +225,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     const positions = priced(v.positions(l, now)), last = positions ? null : v.lastPositions(l, now);
     return {
       ...summarize(v, l, now),
+      chart: history(v, l, now, (req.query as any).range),
       outlook: l.account.loan && outlook(l.account.loan, -(v.value(l, now) ?? 0), now),
       follows: l.account.kind === 'property' ? followed(db, l.account.area) : null,
       positions,

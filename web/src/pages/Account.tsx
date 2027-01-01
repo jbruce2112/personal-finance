@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { api, day, isDebt, isInvestment, KINDS, money, pct, price, qty, toCents, todayIso, useApi } from '../lib';
-import { Donut, type Slice } from '../charts';
+import { Change, Donut, Ranges, TimeChart, type Slice } from '../charts';
 import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
-  const [offset, setOffset] = useState(0), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null);
+  const [offset, setOffset] = useState(0), [range, setRange] = useState(''), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}${range && `&range=${range}`}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null);
   const from = back === '/' ? 'Overview' : 'Investments';
   if (error) return <LoadError error={error} retry={reload}> <a href={`#${back}`}>Back to {from.toLowerCase()}</a></LoadError>;
   if (!a) return null;
@@ -17,8 +17,9 @@ export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
     <>
       <p><a href={`#${back}`}>← {from}</a></p>
       <Card>
-        <div className="hero"><div><span className="muted">{a.name} · {KINDS[a.kind]}{a.closed ? ' · closed' : ''}</span><h1>{money(a.cents === null ? null : a.cents * sign, true)}</h1><span className="muted">{a.asOf ? `As of ${day(a.asOf)}` : 'No balance yet, so it isn’t counted. Enter one to include it'}{isDebt(a.kind) ? ', amount you owe' : ''}</span></div>
+        <div className="hero"><div><span className="muted">{a.name} · {KINDS[a.kind]}{a.closed ? ' · closed' : ''}</span><h1>{money(a.cents === null ? null : a.cents * sign, true)}</h1>{a.chart && <Change owed={isDebt(a.kind)} change={a.chart.change} />}<span className="muted">{a.asOf ? `As of ${day(a.asOf)}` : 'No balance yet, so it isn’t counted. Enter one to include it'}{isDebt(a.kind) ? ', amount you owe' : ''}</span></div>
           <div className="row">{isInvestment(a.kind) && <button onClick={() => setOpen('holdings')}>Edit holdings</button>}<button onClick={() => setOpen('balance')}>Update balance</button><button onClick={() => setOpen('edit')}>Edit account</button></div></div>
+        {a.chart && <><Ranges value={range || a.chart.range} onChange={setRange} /><TimeChart names={[isDebt(a.kind) ? 'Owed' : 'Balance']} points={a.chart.points.map((p: any) => ({ date: p.date, cents: [p.cents * sign] }))} /></>}
       </Card>
       {slices.filter((s) => s.cents > 0).length > 1 && <Card title="Breakdown"><Donut slices={slices} label={`Holdings in ${a.name}`} /></Card>}
       {a.positions && <Card title="Holdings"><div className="scroll"><table><thead><tr><th>Holding</th><th className="n">Quantity</th><th className="n">Price</th><th className="n">Value</th><th className="n">Share</th></tr></thead><tbody>

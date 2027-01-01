@@ -3,17 +3,18 @@ import SwiftUI
 struct AccountView: View {
     let account: Account
     @Environment(Session.self) private var session
+    /// Nil until one is picked, which leaves the choice to the server.
+    @State private var range: String?
     @State private var adding = false
     @State private var closing = false
     @State private var deleting: AccountDetail.Balance?
     @State private var error: String?
 
     var body: some View {
-        Loaded<AccountDetail, _>(path: "/accounts/\(account.id)") { d in
+        Loaded<AccountDetail, _>(path: "/accounts/\(account.id)\(range.map { "?range=\($0)" } ?? "")") { d in
             let a = d.account, sign = a.isDebt ? -1 : 1
             Section {
-                Hero(title: (a.isDebt ? "Amount you owe" : a.kindLabel) + (a.closed ? " · closed" : ""), amount: Money.exact(a.shown))
-                Text(a.asOf == nil ? "No balance yet" : "As of \(Day.label(a.asOf))").foregroundStyle(.secondary)
+                AccountCard(d: d, range: $range)
                 Button("Update balance", systemImage: "plus") { adding = true }
             }
             if a.paidOff == true && !a.closed {
@@ -76,6 +77,32 @@ struct AccountView: View {
             do { _ = try await session.run { try await $0.data("PATCH", "/accounts/\(account.id)", body: CloseAccount()) }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription }
             closing = false
         }
+    }
+}
+
+private struct AccountCard: View {
+    let d: AccountDetail
+    @Binding var range: String?
+    @State private var picked: Date?
+
+    var body: some View {
+        let a = d.account, points = d.history, label = a.isDebt ? "Owed" : "Balance", at = picked.flatMap { points.nearest($0) }
+        VStack(alignment: .leading, spacing: 6) {
+            Hero(title: title(at), amount: Money.exact(at?.cents ?? a.shown))
+            // It compares with today, so it steps aside while another day is picked.
+            if let c = d.chart?.change { ChangeLine(owed: a.isDebt, change: c).opacity(at == nil ? 1 : 0).accessibilityHidden(at != nil) }
+            Text(a.asOf == nil ? "No balance yet" : "As of \(Day.label(a.asOf))").foregroundStyle(.secondary)
+        }
+        if let chart = d.chart, points.count > 1 {
+            TimeChart(points: points, label: label, picked: $picked).listRowSeparator(.hidden)
+            RangePicker(range: .init(get: { range ?? chart.range }, set: { range = $0 }))
+        }
+    }
+
+    private func title(_ at: DayAmount?) -> String {
+        let debt = d.account.isDebt
+        if let at { return "\(debt ? "Owed" : "Balance") on \(Day.label(Day.iso(at.date)))" }
+        return (debt ? "Amount you owe" : d.account.kindLabel) + (d.account.closed ? " · closed" : "")
     }
 }
 
