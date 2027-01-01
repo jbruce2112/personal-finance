@@ -205,6 +205,6 @@ npm test
 swift test --package-path ios   # the iPhone app's shared code; also runs on Linux
 ```
 
-The **iPhone app** workflow builds the app, walks through it in a simulator against a server filled by `ios/seed.mjs`, and keeps pictures of each screen. It runs only on pull requests that touch `ios`.
+The **iPhone app** workflow tests that shared code and checks that the app builds. Nothing opens the app's screens, so look at them in a simulator after changing one; `ios/seed.mjs` fills an empty server with made-up figures for that. It runs only on pull requests that touch `ios`.
 
 `server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/retirement.ts` works out retirement. There used to be a Plan page with what-if plans and goals. Saved ones stay in the database, `plans.ts` and `projection.ts` still serve them to older iPhone apps, and **Settings** can save the plans to a file. Tests use made-up data; never commit real statements.
