@@ -21,7 +21,7 @@ struct OverviewView: View {
                     Section { NavigationLink { CheckinView() } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Monthly check-in").fontWeight(due > 0 ? .semibold : .regular)
+                                Text("Update balances").fontWeight(due > 0 ? .semibold : .regular)
                                 Text(due == 0 ? "Everything is up to date" : "\(due) account\(due == 1 ? " needs" : "s need") an update").font(.footnote).foregroundStyle(.secondary)
                             }
                         } icon: { Image(systemName: due == 0 ? "checkmark.circle" : "square.and.pencil") }

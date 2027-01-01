@@ -66,7 +66,7 @@ export async function parseFile(buf: Buffer, filename: string): Promise<ParsedFi
     return { format: 'qif', sections };
   }
   if (/^\s*\{/.test(text) && /"plans"\s*:/.test(text)) {
-    throw new ImportError('This is a plan file. Load it on the Plan page instead.');
+    throw new ImportError('This file is from the old Plan page, which is gone, so it can’t be loaded. To plan ahead, use the Cash plan page.');
   }
   if (/^\s*<(!doctype|html)/i.test(text)) {
     throw new ImportError('This is a web page, not a data file. The download may have failed because you were signed out.');

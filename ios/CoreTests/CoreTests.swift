@@ -27,7 +27,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(p.name, "February 2030")
         XCTAssertEqual(p.moved, -100)
         XCTAssertEqual(p.charted.map(\.id), ["added", "unknown"])
-        XCTAssertEqual(p.parts.map(\.label), ["Money spent or taken out", "Can’t tell", "Newly tracked accounts", "Other"])
+        XCTAssertEqual(p.parts.map(\.label), ["Money spent or taken out", "Gain or deposit", "Newly tracked accounts", "Other"])
         XCTAssertEqual(p.parts[1].items[0].note(from: p.from), "Since Nov 2, 2029")
         XCTAssertNil(p.parts[1].items[0].note(from: "2029-10-31"))
     }

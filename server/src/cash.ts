@@ -81,7 +81,7 @@ export function runCash({ settings: s, events, checks, projects, now, price }: C
     const y0 = bal;
     let loanStart = owed;
     let saved = 0;
-    const rows: CashRow[] = [{ id: null, kind: 'initial', date: first ? start.date : `${year}-01-01`, name: 'Initial', cents: 0, balance: bal, saved: 0, loan: owed, side }];
+    const rows: CashRow[] = [{ id: null, kind: 'initial', date: first ? start.date : `${year}-01-01`, name: 'Starting balance', cents: 0, balance: bal, saved: 0, loan: owed, side }];
     for (; at < items.length && +items[at].date.slice(0, 4) === year; at++) {
       const { date, ev, check, number, opens } = items[at];
       if (opens) { owed ??= loan!.cents; loanStart ??= owed; if (rows.length === 1 && date === rows[0].date) rows[0].loan = owed; continue; }

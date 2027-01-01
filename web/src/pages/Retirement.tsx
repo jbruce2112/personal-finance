@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProjectionChart, SplitBar } from '../charts';
 import { Dollars, Num, Percent } from '../inputs';
-import { api, day, money, pct, useApi } from '../lib';
+import { api, day, dropKept, money, pct, useApi, useKept } from '../lib';
 import { Card, Confirm, Field, Fold, Form, LoadError, Notice } from '../ui';
 
 type Msg = { tone: 'good' | 'bad'; text: string } | null;
@@ -41,18 +41,20 @@ function Lines({ items, set, add, max }: { items: any[]; set: (l: any[]) => void
 const named = (l: any[]) => l.filter((x) => x.cents).map((x) => x.name || 'Unnamed').join(', ');
 
 function Calculator({ data, load, reload }: any) {
-  const [draft, setDraft] = useState<any>(data.input), [live, setLive] = useState<any>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
+  const savedKey = JSON.stringify(data.input), [kept, setKept] = useKept<{ from: string; input: any } | null>('retirement', null);
+  // Typed over figures that have since been saved elsewhere, it would undo them.
+  const draft = kept?.from === savedKey ? kept.input : data.input, dirty = JSON.stringify(draft) !== savedKey;
+  const setDraft = (input: any) => setKept(JSON.stringify(input) === savedKey ? null : { from: savedKey, input });
+  useEffect(() => { if (kept && kept.from !== savedKey) setKept(null); }, [kept, savedKey, setKept]);
+  const [live, setLive] = useState<any>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(data.started ? '' : 'spend'), fold = (id: string) => ({ open: open === id, onToggle: () => setOpen(open === id ? '' : id) });
-  const savedKey = JSON.stringify(data.input), dirty = JSON.stringify(draft) !== savedKey;
-  // Saved figures come back as the new starting point.
-  useEffect(() => { setDraft(data.input); }, [savedKey]);
   useEffect(() => {
     if (!dirty) { setLive(null); setErr(''); return; }
     let on = true;
     const t = setTimeout(() => api('/retirement/try', 'POST', { input: draft }).then((r) => { if (on) { setLive(r); setErr(''); } }, (e) => on && setErr(e.message)), 200);
     return () => { on = false; clearTimeout(t); };
   }, [draft, dirty]);
-  const save = async () => { setBusy(true); setErr(''); try { await api('/retirement', 'PUT', { input: draft }); reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const save = async () => { setBusy(true); setErr(''); try { await api('/retirement', 'PUT', { input: draft }); dropKept('retirement'); reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
 
   const r = (live ?? data).result, n = r.need, p = r.pay, d = draft, up = (x: object) => setDraft({ ...d, ...x });
   const rate = (k: string, label: string, min: number, max: number) => <label><span>{label} (%)</span><Percent label={label} min={min} max={max} value={d[k]} onChange={(v: number) => up({ [k]: v })} /></label>;
@@ -104,7 +106,7 @@ function Calculator({ data, load, reload }: any) {
       <Card title="Your figures"><div className="row"><a className="button" href="/api/retirement/export" download>Save to a file</a><button disabled={dirty} onClick={() => file.current?.click()}>Load a retirement file</button><input ref={file} type="file" hidden accept=".json,application/json" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} /></div></Card>
 
       {err && <Notice tone="bad">{err}</Notice>}
-      {dirty && <div className="commit"><span className="muted">Nothing is kept until you save.</span><button disabled={busy} onClick={() => setDraft(data.input)}>Discard</button><button className="primary" disabled={busy || !!err} onClick={save}>Save</button></div>}
+      {dirty && <div className="commit"><span className="muted">You have changes that aren’t saved yet.</span><button disabled={busy} onClick={() => setDraft(data.input)}>Discard</button><button className="primary" disabled={busy || !!err} onClick={save}>Save</button></div>}
     </>
   );
 }

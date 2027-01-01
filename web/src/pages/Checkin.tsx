@@ -1,11 +1,12 @@
-import { useState, type KeyboardEvent } from 'react';
-import { api, day, GROUPS, isDebt, KINDS, money, signed, toCents, useApi } from '../lib';
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { api, day, GROUPS, isDebt, KINDS, money, signed, toCents, useApi, useKept } from '../lib';
 import { Card, Form, LoadError, Notice } from '../ui';
 import { EditHoldings } from './Account';
 
 /** Every account on one page, so a month's balances can be typed in one go. */
 export function CheckinPage() {
-  const { data, error, reload } = useApi('/checkin'), [typed, setTyped] = useState<Record<number, string>>({}), [same, setSame] = useState<Record<number, boolean>>({});
+  const { data, error, reload } = useApi('/checkin'), [typed, setTyped] = useKept<Record<number, string>>('checkin', {}), [same, setSame] = useKept<Record<number, boolean>>('checkin-same', {});
+  const back = useRef(Object.keys(typed).length > 0);
   const [editing, setEditing] = useState<any>(null), [failed, setFailed] = useState(''), [done, setDone] = useState<{ saved: number; before: number; net: number } | null>(null);
   if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
@@ -19,7 +20,7 @@ export function CheckinPage() {
     const boxes = [...e.currentTarget.form!.querySelectorAll<HTMLInputElement>('.checkin input')].filter((x) => x.offsetParent), to = boxes[boxes.indexOf(e.currentTarget) + 1];
     if (to) { e.preventDefault(); to.focus(); }
   };
-  const row = (a: any) => <Row key={a.id} a={a} text={typed[a.id] ?? ''} same={!!same[a.id]} onText={(t: string) => { setDone(null); setTyped({ ...typed, [a.id]: t }); }} onSame={(on: boolean) => { setDone(null); setSame({ ...same, [a.id]: on }); }} onEdit={() => edit(a.id)} onKey={next} />;
+  const row = (a: any) => <Row key={a.id} a={a} text={typed[a.id] ?? ''} same={!!same[a.id]} onText={(t: string) => { setDone(null); const { [a.id as number]: _, ...others } = typed; setTyped(t.trim() ? { ...others, [a.id]: t } : others); }} onSame={(on: boolean) => { setDone(null); const { [a.id as number]: _, ...others } = same; setSame(on ? { ...others, [a.id]: true } : others); }} onEdit={() => edit(a.id)} onKey={next} />;
   const groups = (list: any[]) => GROUPS.map((g) => {
     const l = list.filter((a) => a.group === g.id).sort((a, b) => Math.abs(b.cents ?? 0) - Math.abs(a.cents ?? 0));
     return l.length > 0 && <section key={g.id} className="group"><h3><i style={{ background: g.color }} />{g.label}</h3><ul className="checkin">{l.map(row)}</ul></section>;
@@ -27,7 +28,7 @@ export function CheckinPage() {
   return (
     <>
       <p><a href="#/">← Overview</a></p>
-      <h1 className="page">Monthly check-in</h1>
+      <h1 className="page">Update balances</h1>
       {done && <Notice tone="good">Saved {done.saved} account{done.saved === 1 ? '' : 's'}. Your net worth is {money(done.net)}{done.net !== done.before && `, ${done.net > done.before ? 'up' : 'down'} ${money(Math.abs(done.net - done.before))}`}. <a href="#/">See the overview</a></Notice>}
       {error && <LoadError error={error} retry={reload} />}
       {failed && <Notice tone="bad">{failed}</Notice>}
@@ -43,9 +44,9 @@ export function CheckinPage() {
         }}>
           {due.length > 0 ? <Card title="Needs an update"><p className="muted">Enter what each account holds today. For debts, enter what you owe.</p>{groups(due)}</Card>
             : !done && <Notice tone="good">Everything is up to date. You can still change a balance below.</Notice>}
-          {rest.length > 0 && <Card><details className="flat" open={!due.length || undefined}><summary>Up to date ({rest.length})</summary>{groups(rest)}</details></Card>}
+          {rest.length > 0 && <Card><details className="flat" open={!due.length || back.current || undefined}><summary>Up to date ({rest.length})</summary>{groups(rest)}</details></Card>}
         </Form>}
-      {editing && <EditHoldings a={editing} onClose={() => setEditing(null)} onDone={() => { setSame({ ...same, [editing.id]: false }); setEditing(null); reload(); }} />}
+      {editing && <EditHoldings a={editing} onClose={() => setEditing(null)} onDone={() => { const { [editing.id as number]: _, ...others } = same; setSame(others); setEditing(null); reload(); }} />}
     </>
   );
 }
