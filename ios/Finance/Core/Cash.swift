@@ -22,6 +22,18 @@ struct CashPage: Decodable {
         var isCheck: Bool { kind == "check" }
         var isLoanCheck: Bool { kind == "loan" }
         var isOut: Bool { !isCheck && cents < 0 }
+        var isIn: Bool { !isCheck && cents > 0 }
+        /// The first row and a real balance of the loan move no money.
+        var hasAmount: Bool { !isLoanCheck && kind != "initial" }
+        /// One of four icons, as in the web app: money in, money out, a project or a loan payment. The first row and real balances have none.
+        var symbol: String? {
+            switch kind {
+            case "check", "loan", "initial": nil
+            case "scheduled", "payment", "extra": "creditcard"
+            case "project": "house"
+            default: cents < 0 ? "minus" : "plus"
+            }
+        }
         var note: String? {
             if isLoanCheck { return "Plan said \(Money.whole(planned))" + (loan.map { ", really \(Money.whole($0))" } ?? "") }
             if let planned { return "Plan said \(Money.whole(planned))" }
@@ -69,6 +81,8 @@ struct CashPage: Decodable {
             let r = rows.last { $0.date <= date }
             return loan ? r?.loan : r?.balance
         }
+        /// Whether the next row is in another month, which is where the list has a line.
+        func endsMonth(_ i: Int) -> Bool { i + 1 < rows.count && rows[i].date.prefix(7) != rows[i + 1].date.prefix(7) }
         /// Where the lowest point is in the list. A real balance replaces what the plan said for that day.
         var lowestRow: Int? { rows.lastIndex { !$0.isLoanCheck && $0.date == lowest.date && $0.balance == lowest.cents } }
     }
