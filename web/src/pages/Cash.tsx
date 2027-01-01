@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { CashChart, YearsChart } from '../charts';
+import { dropDate } from '../drop';
 import { api, day, money, pct, price, qty, signed, toCents, todayIso, useApi } from '../lib';
 import { Card, Confirm, Dialog, Field, Form, LoadError, Notice } from '../ui';
 import { ProjectDialog } from './Projects';
@@ -78,7 +79,7 @@ function Plan({ data, what, whatError, drop, setDrop, reload, load }: any) {
         {y ? <YearTop y={y} base={what ? data.years.find((q: any) => q.year === year) : null} data={data} /> : <AllTop r={shown} loan={data.settings.loan} />}
         {data.stocks.length > 0 && buttons}
       </Card>
-      {y ? <><Events y={y} data={data} setOpen={setOpen} /><Checks y={y} checks={data.checks.filter((c: any) => +c.date.slice(0, 4) === year)} data={data} reload={reload} setOpen={setOpen} /></> : <YearTable r={shown} loan={data.settings.loan} pick={setPick} />}
+      {y ? <><Events key={year} y={y} data={data} setOpen={setOpen} reload={reload} /><Checks y={y} checks={data.checks.filter((c: any) => +c.date.slice(0, 4) === year)} data={data} reload={reload} setOpen={setOpen} /></> : <YearTable r={shown} loan={data.settings.loan} pick={setPick} />}
       <Projects data={data} setOpen={setOpen} />
       <div className="row"><button onClick={() => setOpen({ is: 'loan' })}>{data.settings.loan ? 'Edit loan' : 'Add a loan'}</button><button onClick={() => setOpen({ is: 'settings' })}>Plan settings</button><a className="button" href="/api/cash/export">Save to a file</a><FileButton onFile={load} />{year === last && last > first && last > thisYear && <Confirm label={`Remove ${last}`} sure={count ? `Remove ${last} and its ${count} ${count === 1 ? 'event' : 'events'}` : `Really remove ${last}`} onConfirm={dropYear} />}</div>
       {open?.is === 'event' && <EventDialog data={data} year={year ?? thisYear} event={open.event} fill={open.fill} close={close} saved={saved} />}
@@ -139,18 +140,66 @@ function rowNote(r: any, y: any, first: number) {
   return [r.interest && `${money(r.interest)} interest`, r.paysOff && 'pays off the loan', r.kind === 'project' && 'Cost from Projects'].filter(Boolean).join(', ') || null;
 }
 
-function Events({ y, data, setOpen }: any) {
-  const events = new Map(data.events.map((e: any) => [e.id, e])), cushion = data.settings.cushion, low = lowOf(y), loan = data.settings.loan;
+/** Dragging a row to another place in the year, by its handle or with the arrow keys. */
+function useMove(y: any, today: string, move: (r: any, date: string) => void) {
+  const table = useRef<HTMLTableElement>(null), pointer = useRef<number | null>(null), [held, setHeld] = useState<{ i: number; gap: number; top: number } | null>(null);
+  const to = held && dropDate(y.rows, held.i, held.gap, today);
+  const hold = (i: number, gap: number) => {
+    const t = table.current!, row = t.tBodies[0].rows[gap];
+    setHeld({ i, gap, top: t.offsetTop + (row ? row.offsetTop : t.offsetHeight) });
+  };
+  const follow = (i: number) => hold(i, [...table.current!.tBodies[0].rows].filter((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < pointer.current!; }).length);
+  const stop = () => { pointer.current = null; setHeld(null); };
+  const drop = () => { if (held && to && to !== y.rows[held.i].date) move(y.rows[held.i], to); stop(); };
+  // Near the top or bottom of the window, the page scrolls along.
+  const dragging = held && pointer.current !== null ? held.i : null;
+  useEffect(() => {
+    if (dragging === null) return;
+    let frame = requestAnimationFrame(function step() {
+      const at = pointer.current, by = at === null ? 0 : at < 110 ? -10 : at > innerHeight - 70 ? 10 : 0, was = scrollY;
+      if (by) { scrollBy(0, by); if (scrollY !== was) follow(dragging); }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+  const keys = (i: number) => (e: KeyboardEvent) => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (step) {
+      let gap = (held?.gap ?? (step < 0 ? i : i + 1)) + step;
+      if (gap === i || gap === i + 1) gap = step < 0 ? i : i + 1;
+      if (gap >= 1 && gap <= y.rows.length) hold(i, gap);
+    } else if (held && (e.key === 'Enter' || e.key === ' ')) drop();
+    else if (held && e.key === 'Escape') stop();
+    else return;
+    e.preventDefault();
+  };
+  const handle = (r: any, i: number) => (
+    <button className="grip" aria-label={`Move ${r.name}, ${short(r.date)}`} title="Drag to another date, or use the arrow keys and Enter" onKeyDown={keys(i)} onBlur={stop}
+      onPointerDown={(e) => { if (e.button) return; e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); pointer.current = e.clientY; hold(i, i); }}
+      onPointerMove={(e) => { if (pointer.current !== null) { pointer.current = e.clientY; follow(i); } }} onPointerUp={() => { if (pointer.current !== null) drop(); }} onPointerCancel={stop}><span aria-hidden="true">⠿</span></button>
+  );
+  const line = <div role="status">{held && to && <div className="dropline" style={{ top: held.top }}><span>{to === y.rows[held.i].date ? 'Stays on' : `${y.rows[held.i].name} to`} {short(to)}</span></div>}</div>;
+  return { table, handle, line, held: held?.i };
+}
+
+function Events({ y, data, setOpen, reload }: any) {
+  const events = new Map<number, any>(data.events.map((e: any) => [e.id, e])), cushion = data.settings.cushion, low = lowOf(y), loan = data.settings.loan;
   const lowest = y.rows.findLastIndex((r: any) => r.kind !== 'loan' && r.date === low.date && r.balance === low.cents);
-  const edit = (r: any) => (r.kind === 'scheduled' ? () => setOpen({ is: 'loan' }) : events.has(r.id) && !isReal(r) ? () => setOpen({ is: 'event', event: events.get(r.id) }) : null);
+  const mine = (r: any) => events.has(r.id) && !isReal(r);
+  const edit = (r: any) => (r.kind === 'scheduled' ? () => setOpen({ is: 'loan' }) : mine(r) ? () => setOpen({ is: 'event', event: events.get(r.id) }) : null);
+  const [moved, setMoved] = useState<{ id: number; from: string; to: string } | null>(null), [err, setErr] = useState('');
+  const put = (id: number, date: string, next: typeof moved) => api(`/cash/events/${id}/date`, 'PUT', { date }).then(() => { setErr(''); setMoved(next); reload(); }, (e) => setErr(e.message));
+  const { table, handle, line, held } = useMove(y, data.today, (r, to) => put(r.id, to, { id: r.id, from: r.date, to }));
   return (
     <Card title={`${y.year} plan`} action={<button className="primary" onClick={() => setOpen({ is: 'event' })}>Add event</button>}>
-      <div className="scroll"><table className="cash year"><thead><tr><th>Date</th><th>Event</th><th className="n">Amount</th><th className="n">{y.main}</th>{y.side && <th className="n">{y.side}</th>}<th className="n">Total money in</th>{!!y.loanStart && <th className="n">{loan?.name}</th>}</tr></thead>
-        <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y, data.years[0].year); return (
-          <tr key={i} className={[isReal(r) ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed'].filter(Boolean).join(' ')}>
-            <td className="nowrap">{short(r.date)}</td><td>{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}</td>
+      {err && <Notice tone="bad">{err}</Notice>}
+      <div className="drops"><div className="scroll"><table ref={table} className="cash year"><thead><tr><th>Date</th><th>Event</th><th className="n">Amount</th><th className="n">{y.main}</th>{y.side && <th className="n">{y.side}</th>}<th className="n">Total money in</th>{!!y.loanStart && <th className="n">{loan?.name}</th>}</tr></thead>
+        <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y, data.years[0].year), undo = mine(r) && moved?.id === r.id && moved?.to === r.date ? moved : null; return (
+          <tr key={`${r.kind} ${r.id ?? r.date}`} className={[isReal(r) ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed', i === held && 'held'].filter(Boolean).join(' ')}>
+            <td className="nowrap">{mine(r) && handle(r, i)}{short(r.date)}</td><td>{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}{undo && <small role="status">Moved from {short(undo.from)}. <button className="link" onClick={() => put(r.id, undo.from, null)}>Undo</button></small>}</td>
             <td className="n">{r.kind === 'loan' ? '' : r.kind === 'check' ? signed(r.cents) : money(r.cents)}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}
-          </tr>); })}</tbody></table></div>
+          </tr>); })}</tbody></table></div>{line}</div>
+      <p className="muted small">Drag an event by its handle to move it to another month.</p>
     </Card>
   );
 }
