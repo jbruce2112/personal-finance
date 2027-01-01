@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api } from './lib';
+import { api, savedColor, showColor } from './lib';
 import { AccountPage } from './pages/Account';
 import { CashPage } from './pages/Cash';
 import { ChangesPage } from './pages/Changes';
@@ -37,6 +37,8 @@ function App() {
   const [s, setS] = useState<{ setup: boolean; authed: boolean } | null>(null), [err, setErr] = useState(''), path = useHash();
   const load = () => { api('/session').then((x) => { setS(x); setErr(''); }, (e) => setErr(e.message)); };
   useEffect(() => { load(); addEventListener('signed-out', load); return () => removeEventListener('signed-out', load); }, []);
+  // Another device may have changed it.
+  useEffect(() => { if (s?.authed) api('/settings').then((x) => showColor(x.color), () => {}); }, [s?.authed]);
   if (err) return <main><Notice tone="bad">{err} <button className="link" onClick={load}>Try again</button></Notice></main>;
   if (!s) return null;
   if (!s.authed) return <SignIn setup={s.setup} done={load} />;
@@ -49,4 +51,5 @@ function App() {
     </>
   );
 }
+showColor(savedColor());
 createRoot(document.getElementById('root')!).render(<App />);

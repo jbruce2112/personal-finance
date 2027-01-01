@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, day, useApi } from '../lib';
+import { api, type Color, COLORS, day, showColor, useApi } from '../lib';
 import { Card, Field, Form, LoadError, Notice } from '../ui';
 
 export function SettingsPage() {
@@ -12,6 +12,7 @@ function Inner({ s, reload }: any) {
   const quotes = async (on: boolean) => { setErr(''); try { await api('/settings', 'PUT', { quotes: on }); reload(); if (on) await api('/prices/refresh', 'POST', {}); } catch (e) { setErr((e as Error).message); } };
   return (
     <>
+      <Colors now={s.color} />
       <Card title="Birth year"><Form submit="Save" onSubmit={async () => { await api('/settings', 'PUT', { birthYear: born ? Number(born) : null }); setSaved(true); }}>
         <Field label="Year you were born" hint="Optional. The Retirement page works in ages, so it needs this."><input type="number" min={1900} max={new Date().getFullYear()} value={born} onChange={(e) => { setBorn(e.target.value); setSaved(false); }} /></Field>{saved && <Notice tone="good">Saved.</Notice>}</Form></Card>
       <Card title="Automatic prices"><label className="check"><input type="checkbox" checked={s.quotes} onChange={(e) => quotes(e.target.checked)} /> Look up prices every 6 hours</label>
@@ -20,6 +21,21 @@ function Inner({ s, reload }: any) {
       {s.plans > 0 && <Card title="Old plans"><p>The Plan page is gone, but your {s.plans === 1 ? 'saved plan is' : `${s.plans} saved plans are`} still in the database.</p><a className="button" href="/api/plans/export" download>Save them to a file</a></Card>}
       <Card title="Session"><button onClick={async () => { await api('/logout', 'POST', {}); location.hash = '/'; dispatchEvent(new Event('signed-out')); }}>Sign out</button></Card>
     </>
+  );
+}
+
+function Colors({ now }: { now: Color }) {
+  const [color, setColor] = useState(now), [err, setErr] = useState('');
+  const pick = async (c: Color) => {
+    setErr(''); setColor(c); showColor(c);
+    try { await api('/settings', 'PUT', { color: c }); } catch (e) { setColor(color); showColor(color); setErr((e as Error).message); }
+  };
+  return (
+    <Card title="Color">
+      <fieldset className="colors"><legend className="sr">Color</legend>{(Object.keys(COLORS) as Color[]).map((c) => <label key={c}>
+        <input className="sr" type="radio" name="color" checked={c === color} onChange={() => pick(c)} /><i data-color={c} aria-hidden="true">{c === color && '✓'}</i>{COLORS[c]}</label>)}</fieldset>
+      <p className="muted">For buttons, links and charts, here and in the iPhone app. Colors that tell things apart, like the account groups, stay the same.</p>{err && <Notice tone="bad">{err}</Notice>}
+    </Card>
   );
 }
 

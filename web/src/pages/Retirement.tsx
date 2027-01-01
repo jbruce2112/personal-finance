@@ -71,7 +71,7 @@ function Calculator({ data, load, reload }: any) {
           <dl className="stats"><div><dt>Saved today</dt><dd>{money(data.investments)}</dd></div>{!empty && <div><dt>Retirement goal</dt><dd>{money(n.goal)}</dd></div>}{!empty && r.progress !== null && <div><dt>Progress</dt><dd>{pct(r.progress)}</dd></div>}</dl></div>
         {!empty && <Notice tone={r.surplus >= 0 ? 'good' : 'warn'}>At {r.target} you’d have {money(r.atTarget)}. {r.surplus >= 0 ? `That covers your goal, with ${money(r.surplus)} to spare.` : `That’s ${money(-r.surplus)} short of your goal.`}</Notice>}
         <ProjectionChart history={{ label: '', color: 'var(--text)', points: [] }} goals={empty ? [] : [{ label: 'Goal', color: 'var(--muted)', points: r.points.map((x: any) => ({ date: x.date, v: n.goal })) }]} note={(x) => `age ${+x.slice(0, 4) - data.birthYear}`}
-          lines={[{ label: `At ${short(d.growth)} a year`, color: 'var(--c1)', points: mine.map((x: any) => ({ date: x.date, v: x.cents })) }]} />
+          lines={[{ label: `At ${short(d.growth)} a year`, color: 'var(--main)', points: mine.map((x: any) => ({ date: x.date, v: x.cents })) }]} />
         <p className="muted small">Everything is in today’s money. An estimate, not a forecast: it assumes the same return every year.</p>
       </Card>
 
@@ -121,7 +121,7 @@ function Pace({ data, dirty, canStart, reload }: any) {
       {fresh ? <p>Tracking started today, from {money(t.history[0].expected)}. Come back after your next balance update.</p>
         : t.expected === null ? <p>You’ve passed {t.age}, the age this projection ran to.</p>
           : <><Notice tone={off < 0 ? 'warn' : 'good'}>{off === 0 ? 'You’re right where you expected to be.' : <>You’re <b>{money(Math.abs(off))} {off < 0 ? 'behind' : 'ahead of'}</b> where you expected to be.</>} You have {money(data.investments)}, and expected {money(t.expected)} by now.</Notice>
-            <ProjectionChart history={{ label: 'Your investments', color: 'var(--c1)', points: t.history.map((x: any) => ({ date: x.date, v: x.cents })) }} lines={[{ label: `Expected on ${day(t.date)}`, color: 'var(--muted)', points: [...t.history.map((x: any) => ({ date: x.date, v: x.expected })), ...t.ahead.map((x: any) => ({ date: x.date, v: x.cents }))] }]} goals={[]} note={() => null} /></>}
+            <ProjectionChart history={{ label: 'Your investments', color: 'var(--main)', points: t.history.map((x: any) => ({ date: x.date, v: x.cents })) }} lines={[{ label: `Expected on ${day(t.date)}`, color: 'var(--muted)', points: [...t.history.map((x: any) => ({ date: x.date, v: x.expected })), ...t.ahead.map((x: any) => ({ date: x.date, v: x.cents }))] }]} goals={[]} note={() => null} /></>}
       <p className="muted small">From {day(t.date)}, with {money(t.saving)} saved a year and {short(t.growth)} growth. This part is in actual dollars, so what’s expected includes {short(t.inflation)} inflation.</p>
       {t.newAccounts > 0 && <Notice tone="warn">{t.newAccounts === 1 ? 'An investment account was' : `${t.newAccounts} investment accounts were`} added since then, which changes the comparison. Start again to include {t.newAccounts === 1 ? 'it' : 'them'}.</Notice>}
       <div className="row">{canStart && !dirty && <Confirm label="Start again from today" sure="Replace the old projection?" onConfirm={() => track(true)} />}<Confirm label="Stop tracking" sure="Stop, and delete this projection?" onConfirm={() => track(false)} /></div></>}

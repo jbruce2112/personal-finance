@@ -154,6 +154,13 @@ it('keeps the old prices and splits until a new source has answered', async () =
   expect(value()).toBe(50000);
   expect(db.prepare("SELECT count(*) n FROM prices WHERE source = 'old-quote'").get()).toEqual({ n: 0 });
 });
+it('keeps the chosen color', async () => {
+  expect((await call('GET', '/api/settings')).body.color).toBe('blue');
+  expect((await call('PUT', '/api/settings', { color: 'teal' })).code).toBe(200);
+  expect((await call('PUT', '/api/settings', { color: 'mauve' })).code).toBe(400);
+  await call('PUT', '/api/settings', { quotes: false });
+  expect((await call('GET', '/api/settings')).body.color).toBe('teal');
+});
 it('fetches again when a source changes during a refresh', async () => {
   const { id } = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).body;
   await call('PUT', `/api/accounts/${id}/positions`, { date: '2026-01-05', positions: [{ symbol: 'ACME', quantity: 1, price: 10 }] });

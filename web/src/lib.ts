@@ -54,3 +54,14 @@ export const GROUPS = [
   { id: 'investments', label: 'Investments', color: 'var(--c1)' }, { id: 'property', label: 'Property', color: 'var(--c2)' },
   { id: 'cash', label: 'Cash', color: 'var(--c3)' }, { id: 'debt', label: 'Debts', color: 'var(--muted)' },
 ];
+
+/** The colors to choose from in Settings. style.css holds the shades. */
+export const COLORS = { blue: 'Blue', teal: 'Teal', green: 'Green', purple: 'Purple', pink: 'Pink' };
+export type Color = keyof typeof COLORS;
+/** Colors the whole app. The server keeps the choice, and the copy here lets the next visit start in the right color. */
+export function showColor(c?: string | null) {
+  if (!c || !Object.hasOwn(COLORS, c)) return;
+  document.documentElement.dataset.color = c;
+  try { localStorage.setItem('color', c); } catch { /* Storage can be turned off. */ }
+}
+export const savedColor = () => { try { return localStorage.getItem('color'); } catch { return null; } };

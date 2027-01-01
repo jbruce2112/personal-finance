@@ -47,10 +47,10 @@ export function NetWorthChart({ points }: { points: Point[] }) {
             onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); setAt(Math.max(0, Math.min(points.length - 1, (at ?? points.length - 1) + d))); } }}>
             {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
             {xt.map((k, i) => <text key={k.d} x={x(k.d)} y={h - 6} textAnchor={span <= 800 && i === 0 ? 'start' : span <= 800 && i === xt.length - 1 ? 'end' : 'middle'}>{k.l}</text>)}
-            <path d={`${line}L${x(points.at(-1)!.date)},${y(Math.max(0, y0))}L${x(points[0].date)},${y(Math.max(0, y0))}Z`} fill="var(--c1)" opacity=".1" />
-            <path d={line} fill="none" stroke="var(--c1)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            <path d={`${line}L${x(points.at(-1)!.date)},${y(Math.max(0, y0))}L${x(points[0].date)},${y(Math.max(0, y0))}Z`} fill="var(--main)" opacity=".1" />
+            <path d={line} fill="none" stroke="var(--main)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
             {cur && <line x1={x(cur.date)} x2={x(cur.date)} y1={T} y2={h - B} className="axis" />}
-            {(() => { const p = cur ?? points.at(-1)!; return <circle cx={x(p.date)} cy={y(p.net)} r="5" fill="var(--c1)" stroke="var(--surface)" strokeWidth="2" />; })()}
+            {(() => { const p = cur ?? points.at(-1)!; return <circle cx={x(p.date)} cy={y(p.net)} r="5" fill="var(--main)" stroke="var(--surface)" strokeWidth="2" />; })()}
           </svg>
         )}
         {cur && !table && (
@@ -126,13 +126,13 @@ export function CashChart({ year, steps, ghost, low, cushion }: { year: number; 
           {Array.from({ length: 12 }, (_, i) => i).filter((i) => i % every === 0).map((i) => { const d = `${year}-${String(i + 1).padStart(2, '0')}-01`; return <text key={i} x={x(d)} y={h - 6}>{new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short' })}</text>; })}
           {cushion > 0 && <line x1={L} x2={w - R} y1={y(cushion)} y2={y(cushion)} stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 4" />}
           {ghost && <path d={path(ghost)} fill="none" stroke="var(--muted)" strokeWidth="2" opacity=".5" />}
-          <path d={path(steps)} fill="none" stroke="var(--c1)" strokeWidth="2" strokeLinejoin="round" />
+          <path d={path(steps)} fill="none" stroke="var(--main)" strokeWidth="2" strokeLinejoin="round" />
           {cur && <line x1={x(cur)} x2={x(cur)} y1={T} y2={h - B} className="axis" />}
           <circle cx={x(low.date)} cy={y(low.v)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" />
         </svg>}
         {cur && <div className="tip" style={{ left: Math.min(Math.max(x(cur), 90), w - 90) }}><span>{day(cur)}</span><b>{money(on(steps, cur)!.v)}</b>{ghost && <span>At today’s price {money(on(ghost, cur)?.v)}</span>}</div>}
       </div>
-      <ul className="keys"><li><i style={{ background: 'var(--c1)' }} />Running balance</li><li><i className="dot" />Lowest point</li>{cushion > 0 && <li><i className="dash" />{money(cushion)} cushion</li>}{ghost && <li><i style={{ background: 'var(--muted)', opacity: 0.5 }} />At today’s price</li>}</ul>
+      <ul className="keys"><li><i style={{ background: 'var(--main)' }} />Running balance</li><li><i className="dot" />Lowest point</li>{cushion > 0 && <li><i className="dash" />{money(cushion)} cushion</li>}{ghost && <li><i style={{ background: 'var(--muted)', opacity: 0.5 }} />At today’s price</li>}</ul>
     </div>
   );
 }
@@ -146,10 +146,10 @@ export function YearsChart({ years, target }: { years: { year: number; end: numb
     <div>
       <div ref={ref} className="chart">{w > 0 && <svg width={w} height={h} role="img" aria-label={years.map((q) => `${q.year} ends at ${money(q.end)}, lowest ${money(q.low)}`).join('; ')}>
         {ys.map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{compactMoney(v)}</text></g>)}
-        {years.map((q, i) => { const cx = L + slot * (i + 0.5); return <g key={q.year}><rect x={cx - bar / 2} y={y(Math.max(0, q.end))} width={bar} height={Math.abs(y(0) - y(q.end))} rx="3" fill="var(--c1)" opacity=".45" /><circle cx={cx} cy={y(q.low)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" /><text x={cx} y={h - 6} textAnchor="middle">{q.year}</text></g>; })}
+        {years.map((q, i) => { const cx = L + slot * (i + 0.5); return <g key={q.year}><rect x={cx - bar / 2} y={y(Math.max(0, q.end))} width={bar} height={Math.abs(y(0) - y(q.end))} rx="3" fill="var(--main)" opacity=".45" /><circle cx={cx} cy={y(q.low)} r="6" fill="var(--c2)" stroke="var(--surface)" strokeWidth="2" /><text x={cx} y={h - 6} textAnchor="middle">{q.year}</text></g>; })}
         {target && ti >= 0 && <g><line x1={L + slot * ti} x2={L + slot * (ti + 1)} y1={y(target.cents)} y2={y(target.cents)} stroke="var(--text)" strokeWidth="1.5" strokeDasharray="5 4" /><text x={L + slot * (ti + 1)} y={y(target.cents) - 6} textAnchor="end">{target.name}, {compactMoney(target.cents)}</text></g>}
       </svg>}</div>
-      <ul className="keys"><li><i style={{ background: 'var(--c1)', opacity: 0.45, height: 10 }} />End of year</li><li><i className="dot" />Lowest point in the year</li></ul>
+      <ul className="keys"><li><i style={{ background: 'var(--main)', opacity: 0.45, height: 10 }} />End of year</li><li><i className="dot" />Lowest point in the year</li></ul>
     </div>
   );
 }

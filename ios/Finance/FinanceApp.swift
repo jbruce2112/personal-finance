@@ -10,6 +10,7 @@ struct FinanceApp: App {
         WindowGroup {
             Group { if session.client?.token == nil { SignInView() } else { MainView() } }
             .lockable()
+            .tinted()
             .environment(session)
             .environment(lock)
             .onChange(of: phase) { _, now in
