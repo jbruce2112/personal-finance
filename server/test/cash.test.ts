@@ -99,6 +99,14 @@ describe('the cash plan pages', () => {
     expect(r.years.at(-1)).toMatchObject({ before: { cents: 200000 }, after: { cents: 900000 } });
     expect((await call('GET', '/api/cash')).body.years.at(-1).end).toBe(200000);
   });
+  it('moves an event to another day without changing the rest of it', async () => {
+    const [i] = (await call('POST', '/api/cash/events', { date: `${next}-01-15`, kind: 'vest', symbol: 'ACME', shares: 10, keep: 0.5 })).body.ids;
+    const before = (await call('GET', '/api/cash')).body.events[0];
+    expect((await call('PUT', `/api/cash/events/${i}/date`, { date: `${next}-07-15` })).code).toBe(200);
+    for (const date of [`${y - 1}-12-31`, `${next}-02-31`]) expect((await call('PUT', `/api/cash/events/${i}/date`, { date })).code).toBe(400);
+    expect((await call('PUT', '/api/cash/events/999/date', { date: `${next}-07-15` })).code).toBe(404);
+    expect((await call('GET', '/api/cash')).body.events).toEqual([{ ...before, date: `${next}-07-15` }]);
+  });
   it('repeats an event monthly, and copies a year without its one-offs', async () => {
     const p = (await call('POST', '/api/cash/projects', { name: 'Fence', cents: 30000 })).body.id;
     expect((await call('POST', '/api/cash/events', { date: `${next}-01-31`, kind: 'amount', name: 'Save', cents: 1000, months: 3 })).body.ids).toHaveLength(3);

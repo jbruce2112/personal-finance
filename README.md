@@ -115,6 +115,7 @@ Changes show straight away and are kept only when you save. **Save to a file** w
 
 - **Lowest point.** The top of the page shows the lowest balance in the year (for this year, the lowest still ahead) and warns when it falls below your cushion.
 - **Same day.** Money in counts first, then loan payments, then money out.
+- **Moving an event.** Drag it by the handle in front of its date, or focus the handle and use the arrow keys and Enter. It keeps its day of the month in the nearest month that fits where you drop it, or takes the closest day that does. The line shows the new date before you let go, and **Undo** puts it back. Loan payments follow the loan's own schedule, so they don't move.
 - **Stock vests** follow stock splits, and use the latest price until the day they vest, then keep that day's price. The what-if buttons lower only the price of future vests; events entered in dollars stay the same.
 - **Loan.** Payments repeat monthly with interest taken out first, and stop when it's paid off. An extra payment is all principal, and never more than you owe.
 - **Compare with your real balance.** Enter what an account really held at the end of a day. The plan continues from there and shows how far off it was. A real loan balance gets its own line, too.

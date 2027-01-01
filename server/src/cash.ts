@@ -248,6 +248,13 @@ export function cashRoutes(app: FastifyInstance, db: Db) {
     db.prepare(`UPDATE cash_events SET ${COLS.map((c) => `${c} = ?`).join(', ')}, as_of = ? WHERE id = ?`).run(...COLS.map((c) => e[c]), today(), id);
     return { ok: true };
   });
+  /** Moves an event to another day and leaves the rest of it alone. */
+  app.put('/api/cash/events/:id/date', body({ date }), async (req) => {
+    const { id } = need<CashEvent>('cash_events', (req.params as any).id), d = realDay((req.body as any).date), from = started().date;
+    if (d < from) throw new HttpError(400, `The plan starts on ${from}. Choose that day or later.`);
+    db.prepare('UPDATE cash_events SET date = ? WHERE id = ?').run(d, id);
+    return { ok: true };
+  });
   for (const [path, table] of [['events', 'cash_events'], ['checks', 'cash_checks']] as const)
     app.delete(`/api/cash/${path}/:id`, async (req) => { db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(need<{ id: number }>(table, (req.params as any).id).id); return { ok: true }; });
   /** Adds the year after the last one, with the same events except one-offs: projects and extra loan payments. */
