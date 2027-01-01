@@ -69,6 +69,7 @@ struct AccountView: View {
         }
         .navigationTitle(account.name)
         .navigationBarTitleDisplayMode(.inline)
+        .hideAmountsButton()
         .sheet(isPresented: $adding) { BalanceView(account: account, old: nil).lockable() }
         .sheet(item: $editing) { BalanceView(account: account, old: $0).lockable() }
         .confirmationDialog("Delete this balance?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
@@ -140,7 +141,7 @@ private struct BalanceView: View {
                 Section {
                     HStack {
                         Text("$").foregroundStyle(.secondary)
-                        TextField(form.fieldLabel, text: $form.text).keyboardType(.decimalPad).focused($focused)
+                        TextField(form.fieldLabel, text: $form.text).keyboardType(.decimalPad).focused($focused).hiddenFigure(form.text, isFocused: focused)
                         if let sign = account.signLabel {
                             Button(sign, systemImage: "plus.forwardslash.minus") { form.flip() }.labelStyle(.iconOnly).buttonStyle(.borderless)
                         }

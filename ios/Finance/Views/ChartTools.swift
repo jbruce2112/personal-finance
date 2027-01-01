@@ -7,11 +7,14 @@ extension Int {
 }
 
 extension View {
-    func moneyAxis() -> some View {
-        chartYAxis {
+    /// The cash plan's axis is always shown.
+    func moneyAxis(alwaysShown: Bool = false) -> some View {
+        // Read here, not only inside the axis, so the labels redraw when it changes.
+        let hidden = !alwaysShown && Privacy.shared.isHidden
+        return chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
                 AxisGridLine()
-                AxisValueLabel { if let d = v.as(Double.self) { Text(Money.compact(d * 100)) } }
+                AxisValueLabel { if let d = v.as(Double.self) { Text(hidden ? Money.compact(d * 100) : PlanMoney.compact(d * 100)) } }
             }
         }
     }
@@ -60,6 +63,8 @@ struct TimeChart: View {
         .moneyAxis()
         .frame(height: 210)
         .accessibilityLabel(points.spoken(label))
+        // VoiceOver reads the plotted numbers out.
+        .accessibilityHidden(Privacy.shared.isHidden)
     }
 }
 

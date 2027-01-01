@@ -43,6 +43,8 @@ struct Loaded<T: Decodable, Content: View>: View {
     private struct Key: Hashable { let path: String; let version: Int }
 
     var body: some View {
+        // Rows are built later, so reading this here makes sure the whole list redraws when amounts are hidden or shown.
+        let _ = Privacy.shared.isHidden
         List {
             if let e = loader.error, loader.value != nil {
                 Section {
