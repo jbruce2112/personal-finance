@@ -171,10 +171,10 @@ export class Valuer {
     return { date: d, net: assets + debts, assets, debts, investments, byGroup, known };
   }
 
-  /** Every date on which something changed, thinned to at most `max`, always keeping both ends. */
-  changeDates(from: string, to: string, max = 260): string[] {
+  /** Every date on which something changed in these accounts, thinned to at most `max`, always keeping both ends. */
+  changeDates(from: string, to: string, max = 260, accounts = this.accounts): string[] {
     const s = new Set<string>();
-    for (const l of this.accounts) {
+    for (const l of accounts) {
       for (const a of l.anchors) s.add(a.date);
       for (const t of l.txns) s.add(t.date);
       if (l.account.loan) l.anchors.forEach((a, i) => {
@@ -183,7 +183,7 @@ export class Valuer {
       });
       if (l.index && l.anchors.length) for (const [q] of l.index) if (midQuarter(q) > l.anchors[0].date) s.add(midQuarter(q));
     }
-    const held = new Set(this.accounts.flatMap((l) => l.anchors.flatMap((a) => (a.set ?? []).map((p) => p.key))));
+    const held = new Set(accounts.flatMap((l) => l.anchors.flatMap((a) => (a.set ?? []).map((p) => p.key))));
     for (const [k, l] of this.prices) if (held.has(k)) for (const p of l) s.add(p.date);
     for (const [k, l] of this.splits) if (held.has(k)) for (const p of l) s.add(p.date);
     const first = [...s].sort()[0];

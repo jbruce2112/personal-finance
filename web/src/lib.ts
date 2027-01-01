@@ -45,7 +45,7 @@ const usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD'
 const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const short = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
 export const money = (c: number | null | undefined, exact = false) => (c == null ? '–' : (exact ? usd2 : usd0).format(c / 100 || 0).replace(/^-(?=\$0$)/, '').replace('-', '−'));
-export const compactMoney = (c: number) => short.format(c / 100).replace('-', '−');
+export const compactMoney = (c: number) => short.format(c / 100 || 0).replace('-', '−');
 export const signed = (c: number) => (c >= 50 ? '+' : '') + money(c);
 export const pct = (x: number, d = 1) => `${(x * 100).toFixed(d).replace('-', '−')}%`;
 export const qty = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });

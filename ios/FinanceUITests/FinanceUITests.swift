@@ -75,7 +75,14 @@ final class FinanceUITests: XCTestCase {
             app.swipeUp(velocity: .slow)
         }
         card.tap()
-        XCTAssertTrue(text("Balance history").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Update balance"].waitForExistence(timeout: 10))
+        // A new card's line starts inside the year it opens on.
+        XCTAssertTrue(app.buttons["1Y"].isSelected)
+        XCTAssertTrue(text("since ").exists)
+        sleep(1)
+        picture("3a Account over time")
+        app.buttons["6M"].tap()
+        XCTAssertTrue(text("in the past 6 months").waitForExistence(timeout: 10))
         app.buttons["Update balance"].tap()
         let amount = app.textFields["Amount you owe"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))

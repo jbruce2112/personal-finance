@@ -107,6 +107,40 @@ describe('net worth', () => {
     // Debts start at the first known one.
     expect(all.debts).toMatchObject({ period: null, since: ago(370), cents: -10000 });
   });
+  it('shows one account over time', async () => {
+    const ago = (days: number) => new Date(Date.parse(today()) - days * 864e5).toISOString().slice(0, 10);
+    const add = async (name: string, kind: string, balances: [number, number][]) => {
+      const { id } = (await call('POST', '/api/accounts', { name, kind })).body;
+      for (const [days, cents] of balances) await call('POST', `/api/accounts/${id}/balances`, { date: ago(days), cents });
+      return id;
+    };
+    const chart = async (id: number, range = '') => (await call('GET', `/api/accounts/${id}?range=${range}`)).body.chart;
+    const list = (id: number, days: number, quantity: number, price: number) => call('PUT', `/api/accounts/${id}/positions`, { date: ago(days), positions: [{ symbol: 'acme', quantity, price }] });
+    // One balance draws no line, and neither does none. Two do, even when they're the same.
+    expect(await chart(await add('Empty', 'savings', []))).toBeNull();
+    expect(await chart(await add('New', 'savings', [[0, 100]]))).toBeNull();
+    const one = await add('One', 'savings', [[40, 100]]);
+    expect(await chart(one)).toBeNull();
+    await call('POST', `/api/accounts/${one}/balances`, { cents: 100 });
+    expect((await chart(one)).points).toEqual([{ date: ago(40), cents: 100 }, { date: today(), cents: 100 }]);
+
+    // Other accounts' days stay out of it.
+    const loan = await add('Loan', 'loan', [[1000, -90000], [370, -80000], [5, -60000]]);
+    expect(await chart(loan)).toMatchObject({ range: '1y', change: { period: '1y', cents: -20000, pct: -0.25, added: [] } });
+    expect((await chart(loan, 'all')).points).toEqual([{ date: ago(1000), cents: -90000 }, { date: ago(370), cents: -80000 }, { date: ago(5), cents: -60000 }, { date: today(), cents: -60000 }]);
+    expect((await chart(loan, '1m')).change).toMatchObject({ period: null, since: ago(370), cents: -20000 });
+    // Nothing happened in the past year, so it opens on all of it.
+    const old = await add('Old loan', 'loan', [[2000, -900000], [900, 0]]);
+    expect(await chart(old)).toMatchObject({ range: 'all', change: { since: ago(2000), cents: -900000, pct: -1 } });
+    expect((await chart(old, '1y')).change).toMatchObject({ cents: 0, pct: null });
+
+    // An investment moves with its price, but prices from before it was held aren't part of its story.
+    const { id: broker } = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).body;
+    db.prepare("INSERT INTO prices (key, date, price, source) VALUES ('S:ACME', ?, 3, 'test')").run(ago(700));
+    await list(broker, 100, 10, 5);
+    db.prepare("INSERT INTO prices (key, date, price, source) VALUES ('S:ACME', ?, 8, 'test')").run(ago(50));
+    expect(await chart(broker)).toMatchObject({ points: [{ date: ago(100), cents: 5000 }, { date: ago(50), cents: 8000 }, { date: today(), cents: 8000 }], change: { period: null, since: ago(100), pct: 0.6 } });
+  });
   it('rejects bad input', async () => {
     expect((await call('POST', '/api/accounts', { name: 'x', kind: 'nope' })).code).toBe(400);
     expect((await call('POST', '/api/accounts', { name: 'x', kind: 'cash', cents: 1, date: '2999-01-01' })).code).toBe(400);
