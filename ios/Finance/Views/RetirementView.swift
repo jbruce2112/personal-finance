@@ -9,11 +9,11 @@ struct RetirementView: View {
             if let r = d.result, !r.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Hero(title: "At \(d.rate) a year, your goal", amount: r.headline)
-                        Text("Your target is age \(String(r.target)).").font(.subheadline).foregroundStyle(.secondary)
-                        if let p = r.progress {
+                        Hero(title: d.goalTitle, amount: r.headline)
+                        Text(r.targetNote).font(.subheadline).foregroundStyle(.secondary)
+                        if let p = r.progress, let saved = r.savedNote {
                             Meter(value: p)
-                            Text("\(percent(p)) of your goal saved").font(.footnote).foregroundStyle(.secondary)
+                            Text(saved).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     Label { Text(r.verdict) } icon: { Image(systemName: r.good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(r.good ? Color.up : Color.down) }.font(.subheadline)
@@ -24,13 +24,13 @@ struct RetirementView: View {
                 Section {
                     AmountRow(amount: Money.whole(d.investments)) { Text("Saved today") }
                     AmountRow(amount: Money.whole(r.need.goal)) { Text("Retirement goal") }
-                    AmountRow(amount: Money.whole(r.atTarget)) { Text("Savings at \(String(r.target))").fontWeight(.semibold) }
+                    AmountRow(amount: Money.whole(r.atTarget)) { Text(r.atTargetTitle).fontWeight(.semibold) }
                 }
 
                 if let t = d.track { pace(t, d) }
 
                 Section("Your goal at other returns") {
-                    ForEach(r.rates.filter { $0.growth != d.input.growth }) { x in AmountRow(amount: when(x.reached, now: r.age)) { Text("\(rateLabel(x.growth)) a year") } }
+                    ForEach(d.otherRates) { x in AmountRow(amount: when(x.reached, now: r.age)) { Text(x.label) } }
                 }
                 Section { web("Change your figures in the web app") }
             } else {
@@ -45,10 +45,10 @@ struct RetirementView: View {
 
     @ViewBuilder private func pace(_ t: RetirementPage.Track, _ d: RetirementPage) -> some View {
         Section {
-            let behind = d.investments < t.expected ?? 0
-            if t.expected == nil {
+            let state = t.pace(now: d.investments), behind = state == .behind
+            if state == .ended {
                 Text(t.verdict(now: d.investments))
-            } else if t.earlyUntil != nil {
+            } else if state == .early {
                 Label { Text(t.verdict(now: d.investments)) } icon: { Image(systemName: "clock").foregroundStyle(.secondary) }
             } else {
                 Label { Text(t.verdict(now: d.investments)) } icon: { Image(systemName: behind ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(behind ? Color.down : Color.up) }
@@ -58,49 +58,35 @@ struct RetirementView: View {
                 PaceChart(t: t)
             }
         } header: { Text("Are you on track?") } footer: {
-            Text("Compared with your projection from \(Day.label(t.date)), in actual dollars, so it includes inflation.\(t.newAccounts > 0 ? " Investment accounts added since then change the comparison." : "")")
+            Text(t.footer)
         }
         .listRowSeparator(.hidden)
     }
 
     @ViewBuilder private func web(_ title: String) -> some View {
-        if let server = session.client?.server, let url = URL(string: "/#/retirement", relativeTo: server) { Link(title, destination: url.absoluteURL) }
+        if let url = session.web("/retirement") { Link(title, destination: url) }
     }
 }
 
 private struct PaceChart: View {
     let t: RetirementPage.Track
 
-    private struct Point: Identifiable { let date: Date; let value: Double; var id: Date { date } }
-    private struct Line: Identifiable { let id: String; let color: Color; let points: [Point] }
-
-    private func point(_ day: String, _ cents: Int?) -> Point? {
-        guard let date = Day.date(day), let cents else { return nil }
-        return Point(date: date, value: cents.dollars)
-    }
-    private var lines: [Line] {
-        let expected = t.history.compactMap { point($0.date, $0.expected) } + t.ahead.compactMap { point($0.date, $0.cents) }
-        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .main, points: (t.before ?? []).compactMap { point($0.date, $0.cents) } + t.history.compactMap { point($0.date, $0.cents) })]
-    }
-
     var body: some View {
-        let lines = lines, now = lines[1].points.last
-        // On the side of the dot away from the projection, so the line doesn't cross the word.
-        let above = (now?.value ?? 0) > (lines[0].points.first { $0.date == now?.date }?.value ?? .infinity)
+        let lines = t.lines, now = lines[1].points.last, above = t.todayIsAbove, main = Color.main
         Chart {
-            ForEach(lines) { l in ForEach(l.points) { p in
-                LineMark(x: .value("Date", p.date), y: .value("Amount", p.value), series: .value("Line", l.id)).foregroundStyle(l.color).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            ForEach(lines) { l in ForEach(l.points, id: \.date) { p in
+                LineMark(x: .value("Date", p.date), y: .value("Amount", p.cents.dollars), series: .value("Line", l.id)).foregroundStyle(l.isExpected ? Color.secondary : main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
             } }
             if let now {
-                PointMark(x: .value("Date", now.date), y: .value("Amount", now.value)).foregroundStyle(Color.main).symbolSize(70)
+                PointMark(x: .value("Date", now.date), y: .value("Amount", now.cents.dollars)).foregroundStyle(main).symbolSize(70)
                     .annotation(position: above ? .top : .bottom, spacing: 4) { Text("Today").font(.caption2).foregroundStyle(.secondary) }
             }
         }
         .moneyAxis()
         .frame(height: 200)
-        .accessibilityLabel("Your investments since \(Day.label(t.before?.first?.date ?? t.date)), beside what you expected")
+        .accessibilityLabel(t.spoken)
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(lines) { l in HStack { Capsule().fill(l.color).frame(width: 18, height: 3); Text(l.id) } }
+            ForEach(lines) { l in HStack { Capsule().fill(l.isExpected ? Color.secondary : main).frame(width: 18, height: 3); Text(l.id) } }
         }.font(.footnote)
     }
 }
@@ -118,10 +104,10 @@ private struct RetirementChart: View {
                 LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
         }
-        .chartXScale(domain: r.age...max(r.age + 1, r.shown.last?.age ?? r.age))
+        .chartXScale(domain: r.ages)
         .chartXAxisLabel("Age")
         .moneyAxis()
         .frame(height: 230)
-        .accessibilityLabel("Savings by age at \(rate) a year. \(r.headline) for the goal of \(Money.whole(r.need.goal)).")
+        .accessibilityLabel(r.spoken(rate: rate))
     }
 }

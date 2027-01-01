@@ -15,8 +15,7 @@ struct RingCard: View {
         let cur = ring.slices.first { $0.key == picked }
         VStack(spacing: 14) {
             Chart(ring.slices) { s in
-                // The gap shrinks with the slice, so a tiny one still shows.
-                SectorMark(angle: .value("Amount", s.cents.dollars), innerRadius: .ratio(Self.hole), angularInset: ring.slices.count > 1 ? min(1, ring.share(s) * 120) : 0)
+                SectorMark(angle: .value("Amount", s.cents.dollars), innerRadius: .ratio(Self.hole), angularInset: ring.gap(s))
                     .foregroundStyle(s.tone)
                     .opacity(cur == nil || cur == s ? 1 : 0.35)
             }
@@ -32,8 +31,8 @@ struct RingCard: View {
             // The list below says the same.
             .accessibilityHidden(true)
             VStack(spacing: 0) { ForEach(ring.slices) { s in legend(s, isOn: cur == s) } }
-            if !ring.below.isEmpty {
-                Text("Leaves out \(ring.below.map { "\($0.label) (\(Money.whole($0.cents)))" }.joined(separator: ", ")), because a share can’t be below zero.")
+            if let note = ring.belowNote {
+                Text(note)
                     .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -41,14 +40,14 @@ struct RingCard: View {
         .padding(.vertical, 8)
     }
 
-    /// Picking the same one again goes back to the total.
-    private func pick(_ key: String?) { picked = key == picked ? nil : key }
+    private func pick(_ key: String?) { picked = Ring.pick(key, from: picked) }
 
     private func middle(_ cur: Ring.Slice?) -> some View {
-        VStack(spacing: 2) {
-            Text(cur?.label ?? "Total").font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
-            Text(Money.whole(cur?.cents ?? ring.total)).font(.headline).monospacedDigit().lineLimit(1)
-            if let cur { Text(percent(ring.share(cur))).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+        let middle = ring.middle(cur)
+        return VStack(spacing: 2) {
+            Text(middle.label).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
+            Text(Money.whole(middle.cents)).font(.headline).monospacedDigit().lineLimit(1)
+            if let share = middle.share { Text(share).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
         }
         .minimumScaleFactor(0.5)
         .frame(width: Self.size * Self.hole * 0.8, height: Self.size * Self.hole * 0.7)

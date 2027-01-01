@@ -7,7 +7,7 @@ struct OverviewView: View {
     @State private var measure = Overview.Measure.net
 
     var body: some View {
-        Loaded<Overview, _>(path: "/overview?range=\(range)") { o in
+        Loaded<Overview, _>(path: Overview.path(range: range)) { o in
             if o.backupFailed == true {
                 Section {
                     Label { Text("The last automatic backup didn’t work.") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.down) }.font(.subheadline)
@@ -17,19 +17,19 @@ struct OverviewView: View {
             if o.accounts.isEmpty {
                 Section { Text("Nothing here yet. Import a file or add an account in the web app, and it will show up here.").foregroundStyle(.secondary) }
             } else {
-                if let due = o.dueCount {
+                if let due = o.dueCount, let note = o.dueNote {
                     Section { NavigationLink { CheckinView() } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Update balances").fontWeight(due > 0 ? .semibold : .regular)
-                                Text(due == 0 ? "Everything is up to date" : "\(due) account\(due == 1 ? " needs" : "s need") an update").font(.footnote).foregroundStyle(.secondary)
+                                Text(note).font(.footnote).foregroundStyle(.secondary)
                             }
                         } icon: { Image(systemName: due == 0 ? "checkmark.circle" : "square.and.pencil") }
                     } }
                 }
                 Section { NetWorthCard(o: o, range: $range, measure: $measure) }.listRowSeparator(.hidden)
                 if let why = o.why {
-                    Section("Why \(measure == .net ? "it" : "net worth") changed in \(why.name)") {
+                    Section(why.heading(measure)) {
                         ForEach(why.parts) { PartRow(part: $0) }
                         NavigationLink("See every month") { ChangesView() }
                     }
@@ -37,9 +37,9 @@ struct OverviewView: View {
                 if !o.goals.isEmpty {
                     Section("Goals") { ForEach(o.goals) { g in
                         VStack(alignment: .leading, spacing: 6) {
-                            AmountRow(amount: percent(Double(g.current) / Double(g.cents))) { Text(g.name).fontWeight(.medium) }
-                            Meter(value: Double(g.current) / Double(g.cents))
-                            Text("\(Money.whole(g.current)) of \(Money.whole(g.cents)) in \(g.basis.label.lowercased())").font(.footnote).foregroundStyle(.secondary)
+                            AmountRow(amount: percent(g.share)) { Text(g.name).fontWeight(.medium) }
+                            Meter(value: g.share)
+                            Text(g.note).font(.footnote).foregroundStyle(.secondary)
                         }
                     } }
                 }
@@ -71,7 +71,7 @@ private struct AccountRow: View {
         AmountRow(amount: Money.whole(a.shown)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(a.name)
-                Text(a.asOf == nil ? "\(a.kindLabel) · no balance yet" : a.isStale() ? "Needs an update · \(Day.label(a.asOf))" : "\(a.kindLabel) · \(Day.label(a.asOf))")
+                Text(a.rowNote())
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -96,15 +96,15 @@ private struct NetWorthCard: View {
 
     private var current: Overview.Point? {
         guard let picked else { return nil }
-        return points.min { abs($0.date.timeIntervalSince(picked)) < abs($1.date.timeIntervalSince(picked)) }?.point
+        return points.nearest(picked, by: { $0.date })?.point
     }
 
     var body: some View {
         let at = current
         VStack(alignment: .leading, spacing: 10) {
-            pick(.net) { Hero(title: at.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth", amount: Money.whole(at?.net ?? o.net), isPicked: measure == .net) }
+            pick(.net) { Hero(title: Overview.netTitle(at: at), amount: Money.whole(o.amount(.net, at: at)), isPicked: measure == .net) }
             // It compares with today, so it steps aside while another day is picked.
-            if let c = o.change(measure) { ChangeLine(name: measure == .net ? nil : measure.label, owed: measure == .debts, change: c).opacity(at == nil ? 1 : 0).accessibilityHidden(at != nil) }
+            if let c = o.change(measure) { ChangeLine(name: measure.changeName, owed: measure.isOwed, change: c).opacity(at == nil ? 1 : 0).accessibilityHidden(at != nil) }
             HStack(spacing: 24) {
                 pick(.assets) { stat(.assets, at) }
                 pick(.debts) { stat(.debts, at) }
@@ -115,7 +115,7 @@ private struct NetWorthCard: View {
     }
 
     private func stat(_ m: Overview.Measure, _ at: Overview.Point?) -> some View {
-        VStack(alignment: .leading) { Text(m.label).font(.footnote).pickedLabel(measure == m); Text(Money.whole(at?.amount(m) ?? o.amount(m))).fontWeight(.semibold).monospacedDigit() }
+        VStack(alignment: .leading) { Text(m.label).font(.footnote).pickedLabel(measure == m); Text(Money.whole(o.amount(m, at: at))).fontWeight(.semibold).monospacedDigit() }
             .accessibilityElement(children: .combine)
     }
 
@@ -129,14 +129,12 @@ private struct NetWorthCard: View {
         // Without a style of its own, a tap anywhere in the row would press all three.
         .buttonStyle(.plain)
         .accessibilityAddTraits(measure == m ? .isSelected : [])
-        .accessibilityHint("Shows \(m.label.lowercased()) in the chart")
+        .accessibilityHint(m.hint)
     }
 
     @ViewBuilder private var chart: some View {
-        if points.isEmpty {
-            Text("Nothing to show for \(measure.label.lowercased()) yet.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
-        } else if points.count < 2 {
-            Text("One day of data in this range so far.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
+        if let empty = measure.emptyChart(days: points.count) {
+            Text(empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
         } else {
             TimeChart(points: points.map { DayAmount(date: $0.date, cents: $0.point.amount(measure)) }, label: measure.label, picked: $picked)
         }

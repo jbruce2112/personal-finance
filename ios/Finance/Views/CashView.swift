@@ -18,22 +18,24 @@ struct CashView: View {
                     AmountRow(amount: Money.whole(y.end)) { Text("Ends at") }
                     AmountRow(amount: Money.whole(y.saved)) { Text("Total money in") }
                     if let side = y.side { AmountRow(amount: Money.whole(y.sideEnd)) { Text(side) } }
-                    if let loan = d.settings.loan, let owed = y.loanEnd, y.loanStart != 0 { AmountRow(amount: owed == 0 ? "Paid off" : Money.whole(owed)) { Text("\(loan.name) at the end") } }
-                    // Real balances can't be in the future.
-                    if let fund = d.follow?.fund {
+                    if let line = d.loanLine(y) { AmountRow(amount: line.amount) { Text(line.title) } }
+                    switch d.offer(y) {
+                    case .update(let follows)?:
                         NavigationLink { CheckinView() } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Update balances")
-                                Text("The plan follows \(fund.label), last updated \(Day.label(fund.asOf))").font(.footnote).foregroundStyle(.secondary)
+                                Text(follows).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
-                    } else if "\(y.year)-01-01" <= d.today { Button("Compare with your real balance", systemImage: "plus") { entering = y } }
+                    case .compare?: Button("Compare with your real balance", systemImage: "plus") { entering = y }
+                    case nil: EmptyView()
+                    }
                 }
                 Section {
-                    ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: r.balance < d.settings.cushion).listRowSeparator(.hidden, edges: .top).listRowSeparator(y.endsMonth(i) ? .visible : .hidden, edges: .bottom) }
-                } header: { Text("\(String(y.year)) plan") } footer: { Text("The smaller figure is what’s left in \(y.main) after each event.") }
+                    ForEach(Array(y.rows.enumerated()), id: \.offset) { i, r in CashRow(r: r, lowest: i == y.lowestRow, low: d.isLow(r)).listRowSeparator(.hidden, edges: .top).listRowSeparator(y.endsMonth(i) ? .visible : .hidden, edges: .bottom) }
+                } header: { Text(y.planTitle) } footer: { Text(y.rowsFooter) }
                 Section {
-                    if let server = session.client?.server, let url = URL(string: "/#/cash", relativeTo: server) { Link("Change the plan in the web app", destination: url.absoluteURL) }
+                    if let url = session.web("/cash") { Link("Change the plan in the web app", destination: url) }
                 }
             } else {
                 Section { Text("No cash plan yet. Start one on the web app’s Cash plan page, and it will show up here.").foregroundStyle(.secondary) }
@@ -51,25 +53,16 @@ private struct CashCard: View {
 
     private struct Point: Identifiable { let id: Int; let date: Date; let value: Double }
 
-    /// One for each event, and one that carries the balance to the end of the year.
-    private var points: [Point] {
-        let dates = y.rows.map { ($0.date, $0.balance) } + [("\(y.year)-12-31", y.end)]
-        return dates.enumerated().compactMap { i, p in Day.date(p.0).map { Point(id: i, date: $0, value: p.1.dollars) } }
-    }
+    private var points: [Point] { y.balances.enumerated().map { Point(id: $0.offset, date: $0.element.date, value: $0.element.cents.dollars) } }
 
     var body: some View {
         let points = points, low = y.lowest, cushion = d.settings.cushion, main = Color.main
         let first = Day.date("\(y.year)-01-01")!, last = Day.date("\(y.year)-12-31")!
-        let at = picked.map { p in y.rows.last { $0.date <= Day.iso(p) } ?? y.rows[0] }
+        let headline = y.headline(picked: picked)
 
         Group {
-            if let at, let picked {
-                Hero(title: "\(y.main) on \(Day.label(max(Day.iso(picked), at.date)))", amount: Money.whole(at.balance))
-                Text("After \(at.name)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            } else {
-                Hero(title: "Lowest point \(y.ahead == nil ? "in" : "left in") \(String(y.year))", amount: Money.whole(low.cents))
-                Text("\(Day.label(low.date))\(low.name.isEmpty ? "" : ["Starting balance", "Initial"].contains(low.name) ? ", at the start" : ", after \(low.name)")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }
+            Hero(title: headline.title, amount: Money.whole(headline.cents))
+            Text(headline.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
         Chart {
             if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
@@ -86,22 +79,15 @@ private struct CashCard: View {
         .scrubbing($picked)
         .moneyAxis()
         .frame(height: 210)
-        .accessibilityLabel("Running balance in \(String(y.year)), lowest \(Money.whole(low.cents)) on \(Day.label(low.date))")
+        .accessibilityLabel(y.spoken)
 
-        if y.year >= Int(d.today.prefix(4)) ?? 0, cushion > 0 {
-            if let u = y.under {
-                note(u.note(cushion: cushion), "exclamationmark.triangle.fill", .down)
-            } else { note("Stays above your \(Money.whole(cushion)) cushion\(y.ahead == nil ? " all year" : " for the rest of the year").", "checkmark.circle.fill", .up) }
-        }
-        if let t = y.target {
-            let left = t.cents - y.end
-            note(left > 0 ? "\(t.name) costs \(Money.whole(t.cents)), which is \(Money.whole(left)) more than \(String(y.year)) ends with." : "\(String(y.year)) ends with enough for \(t.name), with \(Money.whole(-left)) to spare.", "flag.fill", main)
-        }
-        if let p = d.payoff, let loan = d.settings.loan, p.hasPrefix(String(y.year)) { note("\(loan.name) is paid off on \(Day.label(p)).", "checkmark.circle.fill", .up) }
+        ForEach(Array(d.notes(y).enumerated()), id: \.offset) { _, n in note(n, main) }
     }
 
-    private func note(_ text: String, _ image: String, _ color: Color) -> some View {
-        Label { Text(text) } icon: { Image(systemName: image).foregroundStyle(color) }.font(.subheadline)
+    private func note(_ n: CashPage.Note, _ main: Color) -> some View {
+        let image = n.kind == .bad ? "exclamationmark.triangle.fill" : n.kind == .good ? "checkmark.circle.fill" : "flag.fill"
+        let color: Color = n.kind == .bad ? .down : n.kind == .good ? .up : main
+        return Label { Text(n.text) } icon: { Image(systemName: image).foregroundStyle(color) }.font(.subheadline)
     }
 }
 
@@ -124,7 +110,7 @@ private struct CashRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.name)
-                Text([Day.label(r.date), r.note].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                Text(r.subtitle).font(.footnote).foregroundStyle(.secondary)
                 if lowest { Text("Lowest point").font(.caption).fontWeight(.semibold).foregroundStyle(Color.c2) }
             }
             Spacer(minLength: 12)
@@ -155,18 +141,14 @@ private struct EnterBalanceView: View {
     let y: CashPage.Year
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var date: Date
+    @State private var form: CheckForm
     @State private var error: String?
     @State private var busy = false
     @FocusState private var focused: Bool
-    private let days: ClosedRange<Date>
 
     init(y: CashPage.Year) {
         self.y = y
-        let first = Day.date(y.rows[0].date) ?? .distantPast, last = min(Day.date("\(y.year)-12-31") ?? .now, .now)
-        days = first...max(first, last)
-        _date = State(initialValue: max(first, last))
+        _form = State(initialValue: CheckForm(year: y))
     }
 
     var body: some View {
@@ -175,19 +157,19 @@ private struct EnterBalanceView: View {
                 Section {
                     HStack {
                         Text("$").foregroundStyle(.secondary)
-                        TextField("Real balance", text: $text).keyboardType(.decimalPad).focused($focused)
+                        TextField("Real balance", text: $form.text).keyboardType(.decimalPad).focused($focused)
                         // The number pad has no minus key.
-                        Button("Overdrawn", systemImage: "plus.forwardslash.minus") { text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Button("Overdrawn", systemImage: "plus.forwardslash.minus") { form.flip() }.labelStyle(.iconOnly).buttonStyle(.borderless)
                     }
-                    DatePicker("At the end of", selection: $date, in: days, displayedComponents: .date)
-                } footer: { Text("The plan says \(Money.whole(y.planned(on: Day.iso(date), loan: false))). After you save, it continues from your figure.") }
+                    DatePicker("At the end of", selection: $form.date, in: form.days, displayedComponents: .date)
+                } footer: { Text(form.footer) }
                 if let error { Section { Text(error).foregroundStyle(Color.down) } }
             }
             .navigationTitle(y.main)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || text.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || !form.canSave) }
             }
             .onAppear { focused = true }
         }
@@ -195,9 +177,9 @@ private struct EnterBalanceView: View {
     }
 
     private func save() {
-        guard let c = Money.cents(text) else { error = "Enter the balance as a number."; return }
+        let body: NewCheck
+        do { body = try form.request() } catch { self.error = error.localizedDescription; return }
         busy = true; error = nil
-        let body = NewCheck(date: Day.iso(date), of: "fund", cents: c)
         Task {
             do {
                 _ = try await session.run { try await $0.data("POST", "/cash/checks", body: body) }

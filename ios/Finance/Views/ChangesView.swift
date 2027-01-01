@@ -27,24 +27,20 @@ struct PartRow: View {
 }
 
 struct ChangesView: View {
-    @State private var by = "month"
-    /// The first period of each page passed on the way back.
-    @State private var before: [String] = []
-    @State private var picked: String?
+    @State private var paging = ChangesPaging()
 
     var body: some View {
-        Loaded<Changes, _>(path: "/changes?by=\(by)\(before.last.map { "&before=\($0)" } ?? "")") { c in
-            if let p = c.shown(picked) {
+        Loaded<Changes, _>(path: paging.path) { c in
+            if let p = c.shown(paging.picked) {
                 Section {
-                    Picker("Group by", selection: $by) { Text("By month").tag("month"); Text("By year").tag("year") }.pickerStyle(.segmented)
-                        .onChange(of: by) { before = []; picked = nil }
-                    if c.periods.contains(where: { !$0.charted.isEmpty }) { ChangesChart(periods: c.periods, on: p.id, picked: $picked) }
+                    Picker("Group by", selection: $paging.by) { Text("By month").tag("month"); Text("By year").tag("year") }.pickerStyle(.segmented)
+                    if c.hasChart { ChangesChart(periods: c.periods, on: p.id, picked: $paging.picked) }
                     else { Text("Nothing changed in this time beyond the first balance of each account.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24) }
-                    if c.earlier || !before.isEmpty {
+                    if paging.showsButtons(c) {
                         HStack {
-                            Button("Earlier") { if let first = c.periods.first?.id { before.append(first); picked = nil } }.disabled(!c.earlier)
+                            Button("Earlier") { paging.earlier(than: c) }.disabled(!c.earlier)
                             Spacer()
-                            Button("Later") { before.removeLast(); picked = nil }.disabled(before.isEmpty)
+                            Button("Later") { paging.later() }.disabled(!paging.canGoLater)
                         }
                         // Two buttons in one row of a list would otherwise both answer a tap anywhere in it.
                         .buttonStyle(.borderless)
@@ -52,8 +48,8 @@ struct ChangesView: View {
                 }
                 .listRowSeparator(.hidden)
                 Section {
-                    Picker(by == "year" ? "Year" : "Month", selection: .init(get: { p.id }, set: { picked = $0 })) { ForEach(c.periods.reversed()) { Text($0.name).tag($0.id) } }
-                    AmountRow(amount: Money.signed(p.cents), color: p.cents < 0 ? .down : p.cents > 0 ? .up : .primary) { Text("\(p.name)\(p.to == Day.iso(.now) ? " so far" : "")").fontWeight(.semibold) }
+                    Picker(paging.pickerTitle, selection: .init(get: { p.id }, set: { paging.picked = $0 })) { ForEach(c.periods.reversed()) { Text($0.name).tag($0.id) } }
+                    AmountRow(amount: Money.signed(p.cents), color: p.cents < 0 ? .down : p.cents > 0 ? .up : .primary) { Text(p.title(today: Day.iso(.now))).fontWeight(.semibold) }
                     if p.parts.isEmpty { Text("Nothing changed. No balances or prices were entered.").foregroundStyle(.secondary) }
                 }
                 ForEach(p.parts) { part in
@@ -85,10 +81,8 @@ private struct ChangesChart: View {
     let on: String
     @Binding var picked: String?
 
-    private func short(_ id: String) -> String { id.count == 4 ? id : String(Day.month("\(id)-15").prefix(3)) }
-
     var body: some View {
-        let parts = periods.flatMap(\.charted), names = ["Money added", "Debt paid off", "Market moves", "Gain or deposit", "Other"].filter { n in parts.contains { $0.series == n } }
+        let parts = periods.legend
         VStack(alignment: .leading, spacing: 8) {
             Chart {
                 ForEach(periods) { p in
@@ -106,8 +100,7 @@ private struct ChangesChart: View {
             .chartXScale(domain: periods.map(\.id))
             .chartXAxis {
                 AxisMarks { v in
-                    // Every third month fits at any text size.
-                    if let id = v.as(String.self), periods.count <= 6 || (periods.count - 1 - v.index) % 3 == 0 { AxisValueLabel { Text(short(id)) } }
+                    if let id = v.as(String.self), periods.namesAxis(at: v.index) { AxisValueLabel { Text(Period.short(id)) } }
                 }
             }
             .chartOverlay { proxy in
@@ -121,16 +114,16 @@ private struct ChangesChart: View {
             .moneyAxis()
             .frame(height: 210)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { legend(names, parts) }
-                VStack(alignment: .leading, spacing: 4) { legend(names, parts) }
+                HStack(spacing: 12) { legend(parts) }
+                VStack(alignment: .leading, spacing: 4) { legend(parts) }
             }
             .font(.caption)
         }
     }
 
-    @ViewBuilder private func legend(_ names: [String], _ parts: [Period.Part]) -> some View {
-        ForEach(names, id: \.self) { n in
-            HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(parts.first { $0.series == n }?.color ?? .secondary).frame(width: 10, height: 10); Text(n) }
+    @ViewBuilder private func legend(_ parts: [Period.Part]) -> some View {
+        ForEach(parts, id: \.series) { part in
+            HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(part.color).frame(width: 10, height: 10); Text(part.series) }
         }
         HStack(spacing: 5) { Circle().fill(Color.primary).frame(width: 7, height: 7); Text("All of it together") }
     }

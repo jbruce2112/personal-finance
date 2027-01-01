@@ -28,7 +28,7 @@ struct SignInView: View {
                 if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.down) } }
                 Section {
                     Button(action: signIn) { HStack { Text("Sign in"); if busy { Spacer(); ProgressView() } } }
-                        .disabled(busy || address.isEmpty || password.isEmpty)
+                        .disabled(!Credentials.canSend(address: address, password: password, busy: busy))
                 } footer: { Text("If your phone asks to find devices on your local network, allow it. That’s how the app reaches your server.") }
             }
             .navigationTitle("Finances")
@@ -37,12 +37,10 @@ struct SignInView: View {
     }
 
     private func signIn() {
-        guard !busy, !address.isEmpty, !password.isEmpty else { return }
+        guard Credentials.canSend(address: address, password: password, busy: busy) else { return }
         focus = nil; busy = true; error = nil
         Task {
-            do { try await session.signIn(address: address, password: password) } catch let p as Problem where p.kind == .offline {
-                error = "Can’t reach a server at that address. Check that your phone is on your home Wi-Fi, and that Settings > Privacy & Security > Local Network allows Finances."
-            } catch { self.error = error.localizedDescription }
+            do { try await session.signIn(address: address, password: password) } catch let p as Problem { error = p.signInMessage } catch { self.error = error.localizedDescription }
             busy = false
         }
     }

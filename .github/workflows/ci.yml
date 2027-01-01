@@ -15,6 +15,31 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+  # The iPhone app's shared code, against a real server. It's here because a server change can break the app too.
+  iphone-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Start a server with made-up figures
+        run: |
+          DATA_DIR=$(mktemp -d) PORT=8080 nohup node --import tsx server/src/main.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          node --input-type=module -e 'for (let i = 0; i < 150; i++) { try { if ((await fetch("http://localhost:8080/api/health")).ok) process.exit(0); } catch {} await new Promise((r) => setTimeout(r, 200)); } process.exit(1);'
+          node ios/seed.mjs http://localhost:8080
+      # Only Swift runs in its image, which lacks what npm needs to build the server's database library.
+      - name: Test, and list the coverage of the shared code
+        run: |
+          docker run --rm --network host -e CI -e FINANCE_SERVER=http://localhost:8080 -v "$PWD/ios:/src" -w /src swift:6.2-noble bash -ec -o pipefail '
+            swift test --enable-code-coverage
+            build=$(swift build --show-bin-path)
+            llvm-cov report "$build/FinanceCorePackageTests.xctest" -instr-profile "$build/codecov/default.profdata" -ignore-filename-regex="CoreTests|\.build" | tee .build/coverage.txt'
+          { echo '```'; cat ios/.build/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Show the server's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/server.log"
   image:
     needs: test
     runs-on: ubuntu-latest

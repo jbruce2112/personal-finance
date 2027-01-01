@@ -58,3 +58,50 @@ struct Changes: Decodable {
     /// The one picked, or else the newest with a change.
     func shown(_ id: String?) -> Period? { periods.first { $0.id == id } ?? periods.last { !$0.parts.isEmpty } ?? periods.last }
 }
+
+// What Why it changed says.
+
+/// Which periods are asked for, and which one is picked.
+struct ChangesPaging: Equatable {
+    var by = "month" { didSet { before = []; picked = nil } }
+    /// The first period of each page passed on the way back.
+    private(set) var before: [String] = []
+    var picked: String?
+
+    var path: String { "/changes?by=\(by)\(before.last.map { "&before=\($0)" } ?? "")" }
+    var pickerTitle: String { by == "year" ? "Year" : "Month" }
+    var canGoLater: Bool { !before.isEmpty }
+    func showsButtons(_ c: Changes) -> Bool { c.earlier || canGoLater }
+    mutating func earlier(than c: Changes) {
+        guard let first = c.periods.first?.id else { return }
+        before.append(first)
+        picked = nil
+    }
+    mutating func later() {
+        guard canGoLater else { return }
+        before.removeLast()
+        picked = nil
+    }
+}
+
+extension Changes {
+    /// Whether there's anything to draw beyond first balances.
+    var hasChart: Bool { periods.contains { !$0.charted.isEmpty } }
+}
+
+extension [Period] {
+    /// One part for each name in the chart's legend, in the legend's order.
+    var legend: [Period.Part] {
+        let parts = flatMap(\.charted)
+        return ["Money added", "Debt paid off", "Market moves", "Gain or deposit", "Other"].compactMap { n in parts.first { $0.series == n } }
+    }
+    /// Every third one from the newest is named when there are many, which fits at any text size.
+    func namesAxis(at i: Int) -> Bool { count <= 6 || (count - 1 - i) % 3 == 0 }
+}
+
+extension Period {
+    /// `today` is a day such as 2030-03-15.
+    func title(today: String) -> String { "\(name)\(to == today ? " so far" : "")" }
+    /// Short enough for the chart's axis.
+    static func short(_ id: String) -> String { id.count == 4 ? id : String(Day.month("\(id)-15").prefix(3)) }
+}
