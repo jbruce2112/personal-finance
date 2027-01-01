@@ -75,6 +75,8 @@ Open an account to see its own balance over time, with the same ranges: price ch
 
 An account you've paid off or closed can be marked **Closed** under **Edit account**. Give it a final balance of 0 first, or its last balance keeps counting. Its history stays in the chart, and **Closed accounts** lists it only when it had a balance in the time range you chose.
 
+The eye beside the gear hides dollar amounts and share counts, so you can share a screenshot. Percentages and chart shapes stay, the cash plan, projects and imports show their figures as usual, and names and notes you typed are never hidden. This browser remembers the choice.
+
 ## Update balances
 
 The **Overview** says when accounts need an update. **Update balances** lists them all on one page. Type today's balances, press **Save** once, and leave out any you don't have yet.

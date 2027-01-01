@@ -44,12 +44,23 @@ addEventListener('beforeunload', (e) => { if (kept.size) e.preventDefault(); });
 const usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const short = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
-export const money = (c: number | null | undefined, exact = false) => (c == null ? '–' : (exact ? usd2 : usd0).format(c / 100 || 0).replace(/^-(?=\$0$)/, '').replace('-', '−'));
-export const compactMoney = (c: number) => short.format(c / 100 || 0).replace('-', '−');
+/** While on, dollar amounts and share counts show as dots, so a screenshot can be shared. App sets it before the pages draw. */
+let hide = false;
+export const maskAmounts = (on: boolean) => { hide = on; };
+export const masked = () => hide;
+export const savedHidden = () => { try { return !!localStorage.getItem('hidden'); } catch { return false; } };
+export const saveHidden = (on: boolean) => { try { if (on) localStorage.setItem('hidden', '1'); else localStorage.removeItem('hidden'); } catch { /* Storage can be turned off. */ } };
+export const money = (c: number | null | undefined, exact = false) => {
+  if (c == null) return '–';
+  const s = (exact ? usd2 : usd0).format(c / 100 || 0).replace(/^-(?=\$0$)/, '').replace('-', '−');
+  return hide ? `${s.startsWith('−') ? '−' : ''}$•••` : s;
+};
+/** For a chart's scale, which is left blank when amounts are hidden. */
+export const compactMoney = (c: number) => (hide ? '' : short.format(c / 100 || 0).replace('-', '−'));
 export const signed = (c: number) => (c >= 50 ? '+' : '') + money(c);
 export const pct = (x: number, d = 1) => `${(x * 100).toFixed(d).replace('-', '−')}%`;
-export const qty = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });
-export const price = (n: number | null) => (n == null ? '–' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n < 1 ? 6 : 2 }));
+export const qty = (n: number) => (hide ? '•••' : n.toLocaleString('en-US', { maximumFractionDigits: 8 }));
+export const price = (n: number | null) => (n == null ? '–' : hide ? '$•••' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n < 1 ? 6 : 2 }));
 export const day = (iso: string | null) => (iso ? new Date(iso.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '–');
 /** The day, here, of a time the server stored in UTC as "2026-12-31 01:00:00". */
 export const dayOf = (utc: string) => new Date(`${utc.replace(' ', 'T')}Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
