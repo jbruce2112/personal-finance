@@ -4,7 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "FinanceCore",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v14)],
     targets: [
         .target(name: "FinanceCore", path: "Finance/Core"),
         .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore"], path: "CoreTests"),
