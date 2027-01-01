@@ -114,17 +114,18 @@ private struct NetWorthCard: View {
     }
 
     @ViewBuilder private var chart: some View {
+        let main = Color.main
         if points.count < 2 {
             Text("One day of data in this range so far.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 24)
         } else {
             Chart {
                 ForEach(points, id: \.point.id) { p in
-                    AreaMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(Color.c1.opacity(0.1))
-                    LineMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(Color.c1).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    AreaMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(main.opacity(0.1))
+                    LineMark(x: .value("Date", p.date), y: .value("Net worth", p.point.net.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
                 if let c = current, let d = Day.date(c.date) {
                     RuleMark(x: .value("Date", d)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1))
-                    PointMark(x: .value("Date", d), y: .value("Net worth", c.net.dollars)).foregroundStyle(Color.c1).symbolSize(70)
+                    PointMark(x: .value("Date", d), y: .value("Net worth", c.net.dollars)).foregroundStyle(main).symbolSize(70)
                 }
             }
             .scrubbing($picked)

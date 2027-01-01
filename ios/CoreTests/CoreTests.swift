@@ -32,6 +32,14 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(p.parts[1].items[0].note(from: "2029-10-31"))
     }
 
+    func testColorChoice() throws {
+        func known(_ s: String) throws -> AppColor? { let c: ColorChoice = try Client.decode(Data(s.utf8)); return c.known }
+        XCTAssertEqual(try known(#"{"quotes":false,"color":"teal"}"#), .teal)
+        XCTAssertNil(try known(#"{"color":"mauve"}"#))
+        XCTAssertNil(try known(#"{"quotes":false}"#))
+        XCTAssertEqual(AppColor.teal.label, "Teal")
+    }
+
     func testMoney() {
         XCTAssertEqual(Money.whole(123_456_789), "$1,234,568")
         XCTAssertEqual(Money.whole(-50_00), "−$50")

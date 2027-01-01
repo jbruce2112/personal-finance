@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api } from './lib';
+import { api, savedColor, showColor } from './lib';
 import { AccountPage } from './pages/Account';
 import { CashPage } from './pages/Cash';
 import { ChangesPage } from './pages/Changes';
@@ -43,6 +43,8 @@ function App() {
     const m = menu.current, on = m?.querySelector<HTMLElement>('[aria-current]');
     if (m && on) m.scrollLeft = on.offsetLeft - (m.clientWidth - on.offsetWidth) / 2;
   }, [path, s?.authed]);
+  // Another device may have changed it.
+  useEffect(() => { if (s?.authed) api('/settings').then((x) => showColor(x.color), () => {}); }, [s?.authed]);
   if (err) return <main><Notice tone="bad">{err} <button className="link" onClick={load}>Try again</button></Notice></main>;
   if (!s) return null;
   if (!s.authed) return <SignIn setup={s.setup} done={load} />;
@@ -55,4 +57,5 @@ function App() {
     </>
   );
 }
+showColor(savedColor());
 createRoot(document.getElementById('root')!).render(<App />);

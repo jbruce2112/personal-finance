@@ -78,7 +78,7 @@ private struct PaceChart: View {
     }
     private var lines: [Line] {
         let expected = t.history.compactMap { point($0.date, $0.expected) } + t.ahead.compactMap { point($0.date, $0.cents) }
-        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .c1, points: t.history.compactMap { point($0.date, $0.cents) })]
+        return [Line(id: "Expected", color: .secondary, points: expected), Line(id: "Your investments", color: .main, points: t.history.compactMap { point($0.date, $0.cents) })]
     }
 
     var body: some View {
@@ -102,11 +102,12 @@ private struct RetirementChart: View {
     let rate: String
 
     var body: some View {
+        let main = Color.main
         Chart {
             RuleMark(y: .value("Goal", r.need.goal.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
                 .annotation(position: .top, alignment: .leading, spacing: 2) { Text("Goal").font(.caption2).foregroundStyle(.secondary) }
             ForEach(r.shown) { p in
-                LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(Color.c1).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
         }
         .chartXScale(domain: r.age...max(r.age + 1, r.shown.last?.age ?? r.age))
