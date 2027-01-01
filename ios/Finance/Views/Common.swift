@@ -11,6 +11,11 @@ extension Color {
     static let c1 = Color(0x257DE0, 0x338CED)
     static let c2 = Color(0xF47230, 0xE76624)
     static let c3 = Color(0x00B894, 0x00A888)
+    /// For ring charts, in this order. Neighbors were checked for color blindness, including where the last slice meets the first.
+    static let ring = [
+        c1, c2, c3, Color(0xF2A600, 0xD28E05), Color(0xEE7FAC, 0xE24D8B), Color(0x6A4CE2, 0x9887EF), Color(0x008A17, 0x0AAC23),
+        Color(0x991451, 0x8C4971), Color(0x71CC24, 0x6D6603), Color(0xB030AA, 0xA522D2),
+    ]
     static let up = Color(0x006C10, 0x4FCE63)
     static let down = Color(0xB3262A, 0xF08A8A)
 }
@@ -55,7 +60,7 @@ struct Loaded<T: Decodable, Content: View>: View {
             if loader.value == nil {
                 if let e = loader.error {
                     ContentUnavailableView { Label("Can’t show this yet", systemImage: "wifi.exclamationmark") } description: {
-                        Text("\(e) Away from home, turn on your VPN first.")
+                        Text(e)
                     } actions: { Button("Try again") { session.refresh() } }
                 } else { ProgressView() }
             }

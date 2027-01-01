@@ -47,6 +47,8 @@ struct Account: Decodable, Identifiable, Hashable {
     ]
     var kindLabel: String { Self.kinds[kind] ?? kind }
     var isDebt: Bool { group == AccountGroup.debt.rawValue }
+    /// Overdrawn, or a card that owes you.
+    var canBeNegative: Bool { group == AccountGroup.cash.rawValue || kind == "credit_card" }
     /// The amount as people say it: what you owe on a debt is a plain number.
     var shown: Int? { isDebt ? cents.map { -$0 } : cents }
     func isStale(now: Date = .now) -> Bool {
@@ -195,7 +197,23 @@ struct AccountDetail: Decodable {
 }
 
 struct Holdings: Decodable {
-    struct Place: Decodable { let id: Int; let name: String }
+    struct Owner: Decodable { let id: Int; let name: String }
+    struct Place: Decodable, Identifiable {
+        let id: Int
+        let name: String
+        let kind: String
+        let closed: Bool
+        let cents: Int
+        let asOf: String?
+        /// How many holdings it lists. Nil when it only has a total balance.
+        let count: Int?
+
+        /// What opens its page.
+        var account: Account { Account(id: id, name: name, kind: kind, closed: closed, paidOff: nil, group: AccountGroup.investments.rawValue, cents: cents, asOf: asOf, due: nil, inRange: nil) }
+        var note: String {
+            [account.kindLabel, count.map { "\($0) holding\($0 == 1 ? "" : "s")" } ?? "total balance only", asOf.map(Day.label)].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
     struct Holding: Decodable, Identifiable {
         let key: String
         let symbol: String
@@ -206,7 +224,7 @@ struct Holdings: Decodable {
         let costKnown: Bool
         let price: Double?
         let priceDate: String?
-        let accounts: [Place]
+        let accounts: [Owner]
         var id: String { key }
         var gain: Int? { costKnown && costCents > 0 ? cents - costCents : nil }
     }
@@ -215,6 +233,8 @@ struct Holdings: Decodable {
     struct Quotes: Decodable { let enabled: Bool; let last: Refresh? }
     let holdings: [Holding]
     let unlistedCents: Int
+    /// Every investment account with a balance, largest first. An older server leaves it out.
+    let accounts: [Place]?
     let quotes: Quotes
     var total: Int { holdings.reduce(unlistedCents) { $0 + $1.cents } }
 }
@@ -256,7 +276,7 @@ struct CheckinDraft: Equatable {
     var same: Set<Int> = []
 
     func text(_ i: Checkin.Item) -> String { (typed[i.id] ?? "").trimmingCharacters(in: .whitespaces) }
-    func isFilled(_ i: Checkin.Item) -> Bool { i.hasPositions ? same.contains(i.id) : !text(i).isEmpty }
+    func isFilled(_ i: Checkin.Item) -> Bool { i.hasPositions ? i.due && same.contains(i.id) : !text(i).isEmpty }
     /// How far the typed amount is from the last one, as people say it: more debt is a plus. Nil until there is something to compare.
     func change(_ i: Checkin.Item) -> Int? {
         guard !i.hasPositions, let c = Money.cents(text(i)), let was = i.account.shown else { return nil }

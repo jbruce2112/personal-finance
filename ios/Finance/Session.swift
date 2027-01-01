@@ -11,6 +11,8 @@ final class Session {
     private(set) var notice: String?
     /// Goes up when screens should load again.
     private(set) var version = 0
+    /// What's typed in Update balances, so going back doesn't lose it. It's only in memory, and ends with the sign-in.
+    var checkin = CheckinDraft()
     let saved = Saved(folder: URL.applicationSupportDirectory.appending(path: "saved"))
 
     init() {
@@ -47,9 +49,13 @@ final class Session {
 
     func refresh() { version += 1 }
 
+    /// A page of the web app, such as /settings.
+    func web(_ page: String) -> URL? { client.flatMap { URL(string: "/#\(page)", relativeTo: $0.server)?.absoluteURL } }
+
     private func end(notice: String?) {
         Keychain.delete()
         saved.clear()
+        checkin = CheckinDraft()
         client?.token = nil
         self.notice = notice
     }

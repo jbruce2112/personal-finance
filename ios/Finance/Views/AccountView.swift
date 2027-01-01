@@ -7,6 +7,7 @@ struct AccountView: View {
     @State private var range: String?
     @State private var adding = false
     @State private var closing = false
+    @State private var editing: AccountDetail.Balance?
     @State private var deleting: AccountDetail.Balance?
     @State private var error: String?
 
@@ -42,10 +43,16 @@ struct AccountView: View {
             if !d.balances.isEmpty {
                 Section {
                     ForEach(d.balances.prefix(12)) { b in
-                        AmountRow(amount: Money.exact(b.cents * sign)) { Text(Day.label(b.date)) }
-                            .swipeActions { Button("Delete") { deleting = b }.tint(.red) }
+                        Button { editing = b } label: {
+                            HStack {
+                                AmountRow(amount: Money.exact(b.cents * sign)) { Text(Day.label(b.date)).foregroundStyle(Color.primary) }
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityHint("Edits or deletes this balance")
+                        .swipeActions { Button("Delete") { deleting = b }.tint(.red) }
                     }
-                } header: { Text("Balance history") } footer: { if d.balances.count > 12 { Text("The latest 12. The web app has the rest.") } }
+                } header: { Text("Balance history") } footer: { Text("Tap a balance to edit or delete it." + (d.balances.count > 12 ? " These are the latest 12. The web app has the rest." : "")) }
             }
             if !d.transactions.isEmpty {
                 Section {
@@ -62,7 +69,8 @@ struct AccountView: View {
         }
         .navigationTitle(account.name)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $adding) { AddBalanceView(account: account).lockable() }
+        .sheet(isPresented: $adding) { BalanceView(account: account, old: nil).lockable() }
+        .sheet(item: $editing) { BalanceView(account: account, old: $0).lockable() }
         .confirmationDialog("Delete this balance?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
             Button("Delete the balance from \(Day.label(b.date))", role: .destructive) {
                 Task { do { _ = try await session.run { try await $0.data("DELETE", "/balances/\(b.id)") }; session.refresh() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
@@ -106,15 +114,30 @@ private struct AccountCard: View {
     }
 }
 
-private struct AddBalanceView: View {
+/// Adds a balance, or edits or deletes an old one.
+private struct BalanceView: View {
     let account: Account
+    let old: AccountDetail.Balance?
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var date = Date.now
+    @State private var text: String
+    @State private var date: Date
     @State private var error: String?
     @State private var busy = false
+    @State private var deleting = false
     @FocusState private var focused: Bool
+
+    init(account: Account, old: AccountDetail.Balance?) {
+        self.account = account
+        self.old = old
+        _text = State(initialValue: old.map { Money.typed(account.isDebt ? -$0.cents : $0.cents) } ?? "")
+        _date = State(initialValue: old.flatMap { Day.date($0.date) } ?? .now)
+    }
+
+    /// Nothing is different from the balance being edited.
+    private var isSame: Bool { old.map { $0.cents == cents && $0.date == Day.iso(date) } ?? false }
+    /// As the server keeps it. Nil when what's typed isn't an amount.
+    private var cents: Int? { Money.cents(text).map { account.isDebt ? -$0 : $0 } }
 
     var body: some View {
         NavigationStack {
@@ -123,35 +146,48 @@ private struct AddBalanceView: View {
                     HStack {
                         Text("$").foregroundStyle(.secondary)
                         TextField(account.isDebt ? "Amount you owe" : "Balance", text: $text).keyboardType(.decimalPad).focused($focused)
-                        if account.group == AccountGroup.cash.rawValue {
+                        if account.canBeNegative {
                             // The number pad has no minus key.
-                            Button("Overdrawn", systemImage: "plus.forwardslash.minus") { text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            Button(account.isDebt ? "In credit" : "Overdrawn", systemImage: "plus.forwardslash.minus") { text = Money.flipped(text) }.labelStyle(.iconOnly).buttonStyle(.borderless)
                         }
                     }
                     DatePicker("At the end of", selection: $date, in: ...Date.now, displayedComponents: .date)
                 } footer: {
-                    if account.group == AccountGroup.investments.rawValue { Text("If this account lists its holdings, a newer balance replaces their value until you update the holdings.") }
+                    if old != nil { Text("Your net worth from that day on is worked out again.") } else if account.group == AccountGroup.investments.rawValue { Text("If this account lists its holdings, a newer balance replaces their value until you update the holdings.") }
                 }
                 if let error { Section { Text(error).foregroundStyle(Color.down) } }
+                if let old {
+                    Section {
+                        Button("Delete balance", role: .destructive) { deleting = true }.disabled(busy)
+                            .confirmationDialog("Delete this balance?", isPresented: $deleting, titleVisibility: .visible) {
+                                Button("Delete the balance from \(Day.label(old.date))", role: .destructive) { send("DELETE", "/balances/\(old.id)") }
+                            }
+                    }
+                }
             }
             .navigationTitle(account.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || text.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || text.isEmpty || isSame) }
             }
-            .onAppear { focused = true }
+            // The keyboard would cover the delete button.
+            .onAppear { focused = old == nil }
         }
         .interactiveDismissDisabled(busy)
     }
 
     private func save() {
-        guard let c = Money.cents(text) else { error = "Enter the balance as a number."; return }
+        guard let cents else { error = "Enter the balance as a number."; return }
+        let body = NewBalance(cents: cents, date: Day.iso(date))
+        if let old { send("PUT", "/balances/\(old.id)", body) } else { send("POST", "/accounts/\(account.id)/balances", body) }
+    }
+
+    private func send(_ method: String, _ path: String, _ body: (any Encodable)? = nil) {
         busy = true; error = nil
-        let body = NewBalance(cents: account.isDebt ? -c : c, date: Day.iso(date))
         Task {
             do {
-                _ = try await session.run { try await $0.data("POST", "/accounts/\(account.id)/balances", body: body) }
+                _ = try await session.run { try await $0.data(method, path, body: body) }
                 session.refresh()
                 dismiss()
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
