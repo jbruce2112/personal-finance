@@ -24,8 +24,13 @@ final class FinanceUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(text("in the past year").exists)
         let about = app.buttons["New accounts in this change"]
-        about.tap()
-        XCTAssertTrue(text("with no balance before then").waitForExistence(timeout: 5))
+        // On a slow machine the password sheet can come this late, and it takes the tap.
+        for _ in 0..<3 where !text("with no balance before then").exists {
+            skipSavingPassword(wait: 2)
+            about.tap()
+            _ = text("with no balance before then").waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(text("with no balance before then").exists)
         picture("2 Overview")
         // Closed again, because it names an account that's looked for further down.
         about.tap()
