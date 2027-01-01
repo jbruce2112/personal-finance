@@ -37,6 +37,7 @@ export function ImportPage() {
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); start(e.dataTransfer.files); };
   return (
     <>
+      <p><a href="#/">← Overview</a></p>
       {done.length > 0 && <Notice tone="good">{done.map((d) => <div key={d}>{d}</div>)}{!p && <a href="#/">See your net worth</a>}</Notice>}
       {failed.length > 0 && <Notice tone="bad"><b>{failed.length === 1 ? 'One file wasn’t imported' : `${failed.length} files weren’t imported`}</b>{failed.map((f, i) => <div key={i}>{f}</div>)}</Notice>}
       {err && <Notice tone="bad">{err}</Notice>}

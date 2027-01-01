@@ -4,7 +4,7 @@ import { Change, Donut, Ranges, TimeChart, type Slice } from '../charts';
 import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
-  const [offset, setOffset] = useState(0), [range, setRange] = useState(''), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}${range && `&range=${range}`}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null);
+  const [offset, setOffset] = useState(0), [range, setRange] = useState(''), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}${range && `&range=${range}`}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null), [all, setAll] = useState(false);
   const from = back === '/' ? 'Overview' : 'Investments';
   if (error) return <LoadError error={error} retry={reload}> <a href={`#${back}`}>Back to {from.toLowerCase()}</a></LoadError>;
   if (!a) return null;
@@ -31,7 +31,7 @@ export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
       {a.kind === 'property' && !a.closed && <HousePrices a={a} onChoose={() => setOpen('area')} reload={reload} />}
       {a.paidOff && !a.closed && <PaidOff a={a} reload={reload} />}
       {['loan', 'mortgage'].includes(a.kind) && !a.closed && (!a.paidOff || a.loan) && <PayDown a={a} onSet={() => setOpen('loan')} reload={reload} />}
-      {a.balances.length > 0 && <Card title={a.loan ? 'Balances you entered' : a.follows ? 'Values you entered' : 'Balance history'}><div className="scroll"><table><thead><tr><th>Date</th><th className="n">{isDebt(a.kind) ? 'Owed' : 'Balance'}</th><th></th></tr></thead><tbody>{a.balances.map((b: any) => <tr key={b.id}><td>{day(b.date)}</td><td className="n">{money(b.cents * sign, true)}</td><td className="n"><button className="link" aria-label={`Edit the balance of ${day(b.date)}`} onClick={() => setFixing(b)}>Edit</button>{' · '}<Confirm label="Delete" sure="Delete this balance?" onConfirm={() => api(`/balances/${b.id}`, 'DELETE').then(reload)} /></td></tr>)}</tbody></table></div></Card>}
+      {a.balances.length > 0 && <Card title={a.loan ? 'Balances you entered' : a.follows ? 'Values you entered' : 'Balance history'}><div className="scroll"><table><thead><tr><th>Date</th><th className="n">{isDebt(a.kind) ? 'Owed' : 'Balance'}</th><th></th></tr></thead><tbody>{a.balances.slice(0, all ? undefined : 12).map((b: any) => <tr key={b.id}><td>{day(b.date)}</td><td className="n">{money(b.cents * sign, true)}</td><td className="n"><button className="link" aria-label={`Edit the balance of ${day(b.date)}`} onClick={() => setFixing(b)}>Edit</button>{' · '}<Confirm label="Delete" sure="Delete this balance?" onConfirm={() => api(`/balances/${b.id}`, 'DELETE').then(reload)} /></td></tr>)}</tbody></table></div>{a.balances.length > 12 && <div className="row after"><button onClick={() => setAll(!all)}>{all ? 'Show the latest 12' : `Show all ${a.balances.length}`}</button>{!all && <span className="muted small">The latest 12 are listed.</span>}</div>}</Card>}
       {open === 'balance' && <AddBalance a={a} sign={sign} onClose={close} onDone={done} />}
       {fixing && <AddBalance a={a} sign={sign} old={fixing} onClose={close} onDone={done} />}
       {open === 'holdings' && <EditHoldings a={a} onClose={close} onDone={done} />}
