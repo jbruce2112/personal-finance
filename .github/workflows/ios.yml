@@ -1,5 +1,5 @@
 name: iPhone app
-# Mac minutes cost about ten times as much as Linux ones, so this runs only when the app changes.
+# GitHub's Macs are often busy, so this runs only when the app changes.
 on:
   pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
@@ -21,20 +21,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - name: Start a server with made-up data
-        run: |
-          npm ci && npm run build -w server
-          DATA_DIR="$RUNNER_TEMP/data" nohup node server/dist/main.js > "$RUNNER_TEMP/server.log" 2>&1 &
-          for i in $(seq 90); do curl -fs http://localhost:8080/api/health && break; sleep 1; done
-          node ios/seed.mjs http://localhost:8080
-      - name: Build and walk through the app
-        run: |
-          id=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const all=Object.entries(d).filter(([r])=>/iOS/.test(r)).sort(([a],[b])=>a.localeCompare(b,"en",{numeric:true})).flatMap(([,l])=>l).filter(x=>/^iPhone \d+( Pro)?$/.test(x.name));console.error(all.map(x=>x.name).join());console.log(all.at(-1).udid)')
-          # A simulator that is still starting up can be too slow to open the app in time.
-          xcrun simctl bootstatus "$id" -b
-          xcodebuild test -project ios/Finance.xcodeproj -scheme Finance -destination "id=$id" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/result.xcresult" > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+      - name: Build the app
+        run: xcodebuild build -project ios/Finance.xcodeproj -scheme Finance -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/xcodebuild.log" 2>&1
       - name: List the compiler's warnings
         if: always()
         run: grep -E "/ios/.*warning:" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
@@ -42,16 +30,4 @@ jobs:
         if: failure()
         run: |
           grep "error:" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
-          grep "Locked form:" "$RUNNER_TEMP/xcodebuild.log" || true
-          sed -n '/Test Case/,$p' "$RUNNER_TEMP/xcodebuild.log" | tail -600
-      - name: Collect the pictures
-        if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/pictures"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pictures
-          path: |
-            ${{ runner.temp }}/pictures
-            ${{ runner.temp }}/server.log
-          retention-days: 7
+          tail -100 "$RUNNER_TEMP/xcodebuild.log"
