@@ -143,6 +143,10 @@ function YearTable({ r, loan, pick }: any) {
 
 /** A real balance, of the fund or of the loan. */
 const isReal = (r: any) => r.kind === 'check' || r.kind === 'loan';
+/** A row's icon says what it is. Filled ones are money out. */
+const ICONS = { out: 'M7 17 17 7M9 7h8v8', in: 'M17 7 7 17M15 17H7V9', loan: 'M4 7h16v10H4zM4 11h16', project: 'M4 11l8-7 8 7M6 10v9h12v-9', vest: 'M4 17l5-5 4 3 7-8M15 7h5v5', real: 'M5 12l5 5 9-10', initial: 'M6 12h12' };
+const iconOf = (r: any): keyof typeof ICONS => (isReal(r) ? 'real' : ['initial', 'project', 'vest'].includes(r.kind) ? r.kind : ['scheduled', 'payment', 'extra'].includes(r.kind) ? 'loan' : r.cents < 0 ? 'out' : 'in');
+const RowIcon = ({ r }: any) => <i className="what-row" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[iconOf(r)]} /></svg></i>;
 function rowNote(r: any, y: any, first: number) {
   if (r.kind === 'initial') return y.year > first ? `Carried over from ${y.year - 1}` : null;
   if (isReal(r)) return `${r.from ? `From ${r.from}. ` : ''}Plan said ${money(r.planned)}`;
@@ -206,9 +210,9 @@ function Events({ y, data, setOpen, reload }: any) {
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="drops"><div className="scroll"><table ref={table} className="cash year"><thead><tr><th>Date</th><th>Event</th><th className="n">Amount</th><th className="n">{y.main}</th>{y.side && <th className="n">{y.side}</th>}<th className="n">Total money in</th>{!!y.loanStart && <th className="n">{loan?.name}</th>}</tr></thead>
         <tbody>{y.rows.map((r: any, i: number) => { const go = edit(r), note = rowNote(r, y, data.years[0].year), undo = mine(r) && moved?.id === r.id && moved?.to === r.date ? moved : null; return (
-          <tr key={`${r.kind} ${r.id ?? r.date}`} className={[isReal(r) ? 'real' : r.cents < 0 ? 'out' : '', r.date < data.today && 'passed', i === held && 'held'].filter(Boolean).join(' ')}>
-            <td className="nowrap">{mine(r) && handle(r, i)}{short(r.date)}</td><td>{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}{undo && <small role="status">Moved from {short(undo.from)}. <button className="link" onClick={() => put(r.id, undo.from, null)}>Undo</button></small>}</td>
-            <td className="n">{r.kind === 'loan' ? '' : r.kind === 'check' ? signed(r.cents) : money(r.cents)}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}
+          <tr key={`${r.kind} ${r.id ?? r.date}`} className={[isReal(r) ? 'real' : r.cents < 0 ? 'out' : r.cents > 0 ? 'in' : '', i > 0 && y.rows[i - 1].date.slice(0, 7) !== r.date.slice(0, 7) && 'month', r.date < data.today && 'passed', i === held && 'held'].filter(Boolean).join(' ')}>
+            <td className="nowrap">{mine(r) && handle(r, i)}{short(r.date)}</td><td><RowIcon r={r} />{go ? <button className="link plain" onClick={go}>{r.name}</button> : r.name}{i === lowest && <span className="tag">Lowest point</span>}{note && <small className="muted">{note}</small>}{undo && <small role="status">Moved from {short(undo.from)}. <button className="link" onClick={() => put(r.id, undo.from, null)}>Undo</button></small>}</td>
+            <td className="n">{r.kind !== 'loan' && r.kind !== 'initial' && <span className="amt">{signed(r.cents)}</span>}</td><td className={`n ${r.balance < cushion ? 'bad-text' : ''}`}>{i === lowest ? <b>{money(r.balance)}</b> : money(r.balance)}</td>{y.side && <td className="n">{money(r.side)}</td>}<td className="n">{money(r.saved)}</td>{!!y.loanStart && <td className="n">{money(r.loan)}</td>}
           </tr>); })}</tbody></table></div>{line}</div>
       <p className="muted small">Drag an event by its handle to move it to another month.</p>
     </Card>
