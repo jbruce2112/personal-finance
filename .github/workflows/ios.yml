@@ -9,14 +9,8 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    container: swift:6.2-noble
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift test --package-path ios
+  # The shared code is tested by the iphone-core job in ci.yml.
   app:
-    needs: core
     runs-on: xcode-27
     timeout-minutes: 25
     steps:

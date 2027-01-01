@@ -49,3 +49,51 @@ extension Holdings {
     /// The ones to list: every open account, and a closed one that still holds something.
     var shownAccounts: [Place] { (accounts ?? []).filter { !$0.closed || $0.cents != 0 } }
 }
+
+// What the investments page and its rings say.
+
+extension Ring {
+    /// One slice says nothing.
+    var isWorthDrawing: Bool { slices.count > 1 }
+    /// Nil when every share is in the ring.
+    var belowNote: String? {
+        below.isEmpty ? nil : "Leaves out \(below.map { "\($0.label) (\(Money.whole($0.cents)))" }.joined(separator: ", ")), because a share can’t be below zero."
+    }
+    /// Picking the same one again goes back to the total.
+    static func pick(_ key: String?, from picked: String?) -> String? { key == picked ? nil : key }
+    /// The gap beside a slice, which shrinks with it, so a tiny one still shows.
+    func gap(_ s: Slice) -> Double { slices.count > 1 ? min(1, share(s) * 120) : 0 }
+    /// What the middle says: the picked slice, or the total.
+    func middle(_ picked: Slice?) -> (label: String, cents: Int, share: String?) {
+        (picked?.label ?? "Total", picked?.cents ?? total, picked.map { percent(share($0)) })
+    }
+}
+
+extension Holdings {
+    var unlistedNote: String? { unlistedCents == 0 ? nil : "Includes \(Money.whole(unlistedCents)) in accounts that only have a total balance." }
+    func share(_ x: Holding) -> Double { Double(x.cents) / Double(max(1, total)) }
+}
+
+extension Holdings.Quotes {
+    /// When prices were last fetched, and what got none. `time` words the moment in the phone's time zone.
+    func note(time: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }) -> String? {
+        guard enabled, let last else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let updated = "Updated \(f.date(from: last.at).map(time) ?? Day.label(last.at))."
+        // A key starts with two characters that say what kind it is, such as T: for a ticker.
+        guard !last.failed.isEmpty else { return updated }
+        return "\(updated) No new price for \(last.failed.map { String($0.key.dropFirst(2)) }.joined(separator: ", "))."
+    }
+}
+
+extension Holdings.Holding {
+    var title: String { symbol.isEmpty ? name : symbol }
+    /// The name under the symbol, when there are both.
+    var subtitle: String? { symbol.isEmpty || name.isEmpty ? nil : name }
+    /// Its share of all investments, what it is at its price, and what it has gained.
+    func line(share: Double) -> String {
+        [percent(share), key == "CASH" ? nil : sharesAtPrice(quantity, price), gain.map { "\($0 < 0 ? "loss" : "gain") \(Money.whole(abs($0)))" }].compactMap { $0 }.joined(separator: " · ")
+    }
+    var owners: String { accounts.map(\.name).joined(separator: ", ") }
+}

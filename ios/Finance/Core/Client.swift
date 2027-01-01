@@ -8,6 +8,10 @@ struct Problem: LocalizedError, Equatable {
     var kind = Kind.other
     let message: String
     var errorDescription: String? { message }
+    /// On the sign-in screen, not reaching the server can also mean the phone hasn't allowed the app onto the network.
+    var signInMessage: String {
+        kind == .offline ? "Can’t reach a server at that address. Check that your phone is on your home Wi-Fi, and that Settings > Privacy & Security > Local Network allows Finances." : message
+    }
 }
 
 /// Turns what someone types into the server's address.
@@ -158,4 +162,7 @@ struct Saved: Sendable {
         #endif
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
+
+    /// Said over a saved copy. `time` words the moment in the phone's time zone.
+    static func note(at: Date, time: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }) -> String { "Showing figures from \(time(at))." }
 }

@@ -49,7 +49,7 @@ struct Loaded<T: Decodable, Content: View>: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e)
-                            if let d = loader.savedAt { Text("Showing figures from \(d.formatted(date: .abbreviated, time: .shortened)).").foregroundStyle(.secondary) }
+                            if let d = loader.savedAt { Text(Saved.note(at: d)).foregroundStyle(.secondary) }
                         }.font(.subheadline)
                     } icon: { Image(systemName: "wifi.exclamationmark") }
                 }

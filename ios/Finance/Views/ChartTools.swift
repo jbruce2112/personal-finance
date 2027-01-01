@@ -32,9 +32,8 @@ extension View {
 
 struct RangePicker: View {
     @Binding var range: String
-    private static let ranges = [("1m", "1M"), ("6m", "6M"), ("ytd", "YTD"), ("1y", "1Y"), ("5y", "5Y"), ("all", "All")]
     var body: some View {
-        Picker("Time range", selection: $range) { ForEach(Self.ranges, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented)
+        Picker("Time range", selection: $range) { ForEach(Overview.ranges, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented)
     }
 }
 
@@ -60,10 +59,8 @@ struct TimeChart: View {
         .chartXScale(domain: points.first!.date...points.last!.date)
         .moneyAxis()
         .frame(height: 210)
-        .accessibilityLabel("\(label) from \(day(points.first!.date)) to \(day(points.last!.date)), now \(Money.whole(points.last!.cents))")
+        .accessibilityLabel(points.spoken(label))
     }
-
-    private func day(_ d: Date) -> String { Day.label(Day.iso(d)) }
 }
 
 /// How much the figure in the chart changed over the chosen range.
@@ -76,19 +73,20 @@ struct ChangeLine: View {
     @State private var isOpen = false
 
     var body: some View {
+        let words = change.words(name: name, owed: owed)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 2) {
-                line.font(.subheadline).monospacedDigit().accessibilityLabel(spoken)
+                line(words).font(.subheadline).monospacedDigit().accessibilityLabel(words.spoken)
                 if !change.added.isEmpty {
                     Button { isOpen.toggle() } label: { Image(systemName: "info.circle").foregroundStyle(.secondary).frame(width: 44, height: 32).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("New accounts in this change")
-                        .accessibilityValue(isOpen ? "Shown" : "Hidden")
+                        .accessibilityValue(Overview.Change.listState(isOpen: isOpen))
                 }
             }
             if isOpen && !change.added.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Includes \(change.added.count == 1 ? "an account" : "\(change.added.count) accounts") with no balance before then:")
+                    Text(change.addedNote)
                     ForEach(Array(change.added.enumerated()), id: \.offset) { _, a in AmountRow(amount: Money.signed(a.cents), color: .secondary) { Text(a.name) } }
                 }
                 .font(.footnote).foregroundStyle(.secondary)
@@ -96,16 +94,10 @@ struct ChangeLine: View {
         }
     }
 
-    private var start: String { name.map { "\($0) " } ?? "" }
-    private var line: Text {
+    private func line(_ words: Overview.Change.Words) -> Text {
         let when = Text(change.when).foregroundStyle(.secondary)
-        guard let amount = change.amount else { return Text("\(start)\(name == nil ? "No" : "no") change \(when)") }
-        let good = (change.cents < 0) == owed
-        return Text("\(start)\(Text(amount).fontWeight(.semibold).foregroundStyle(good ? Color.up : .down)) \(when)")
-    }
-    private var spoken: String {
-        guard let amount = change.amount else { return "\(start)no change \(change.when)" }
-        return "\(start)\(change.cents < 0 ? "down" : "up")\(amount.dropFirst()) \(change.when)"
+        guard let amount = words.amount else { return Text("\(words.lead)\(when)") }
+        return Text("\(words.lead)\(Text(amount).fontWeight(.semibold).foregroundStyle(words.isGood ? Color.up : .down)) \(when)")
     }
 }
 

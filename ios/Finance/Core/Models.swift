@@ -50,7 +50,7 @@ struct Account: Decodable, Identifiable, Hashable {
     /// Overdrawn, or a card that owes you.
     var canBeNegative: Bool { group == AccountGroup.cash.rawValue || kind == "credit_card" }
     /// The amount as people say it: what you owe on a debt is a plain number.
-    var shown: Int? { isDebt ? cents.map { -$0 } : cents }
+    var shown: Int? { cents.map(asShown) }
     func isStale(now: Date = .now) -> Bool {
         if let due { return due && asOf != nil }
         guard let asOf, let d = Day.date(asOf) else { return false }
@@ -151,8 +151,19 @@ extension Overview.Point {
 
 /// What a chart draws.
 struct DayAmount: Equatable { let date: Date; let cents: Int }
+extension Sequence {
+    /// The one nearest in time, which is what a finger on a chart picks.
+    func nearest(_ d: Date, by date: (Element) -> Date) -> Element? { self.min { abs(date($0).timeIntervalSince(d)) < abs(date($1).timeIntervalSince(d)) } }
+}
 extension [DayAmount] {
-    func nearest(_ d: Date) -> DayAmount? { self.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) } }
+    func nearest(_ d: Date) -> DayAmount? { nearest(d, by: \.date) }
+    /// A line needs two days.
+    var makesChart: Bool { count > 1 }
+    /// The chart read out. It takes the days oldest first.
+    func spoken(_ label: String) -> String {
+        guard let first, let last else { return label }
+        return "\(label) from \(Day.label(Day.iso(first.date))) to \(Day.label(Day.iso(last.date))), now \(Money.whole(last.cents))"
+    }
 }
 
 struct AccountDetail: Decodable {
@@ -193,7 +204,7 @@ struct AccountDetail: Decodable {
         transactionCount = try c.decode(Int.self, forKey: .transactionCount)
     }
     /// The amounts as people say them: what you owe is a plain number.
-    var history: [DayAmount] { (chart?.points ?? []).compactMap { p in Day.date(p.date).map { DayAmount(date: $0, cents: account.isDebt ? -p.cents : p.cents) } } }
+    var history: [DayAmount] { (chart?.points ?? []).compactMap { p in Day.date(p.date).map { DayAmount(date: $0, cents: account.asShown(p.cents)) } } }
 }
 
 struct Holdings: Decodable {
@@ -239,7 +250,7 @@ struct Holdings: Decodable {
     var total: Int { holdings.reduce(unlistedCents) { $0 + $1.cents } }
 }
 
-struct NewBalance: Encodable { let cents: Int; let date: String }
+struct NewBalance: Encodable, Equatable { let cents: Int; let date: String }
 struct CloseAccount: Encodable { let closed = true }
 /// Every open account, for typing a month's balances in one go.
 struct Checkin: Decodable {
@@ -299,3 +310,8 @@ struct CheckinRequest: Encodable, Equatable {
 }
 struct CheckinResult: Decodable, Equatable { let saved: Int; let before: Int; let net: Int }
 struct Credentials: Encodable { let password: String }
+
+extension Credentials {
+    /// Whether the sign-in form is ready to send.
+    static func canSend(address: String, password: String, busy: Bool) -> Bool { !busy && !address.isEmpty && !password.isEmpty }
+}

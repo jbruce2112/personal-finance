@@ -1,0 +1,129 @@
+import XCTest
+@testable import FinanceCore
+
+final class RealServerTests: XCTestCase {
+    /// Runs against a server filled by seed.mjs: FINANCE_SERVER=http://localhost:8080 swift test
+    /// One test, because each step builds on what the one before it saved. CI always has a server, so there it can't be skipped.
+    func testRealServer() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["FINANCE_SERVER"], !address.isEmpty else {
+            if environment["CI"]?.isEmpty == false { return XCTFail("CI is set, so FINANCE_SERVER has to be too") }
+            throw XCTSkip("FINANCE_SERVER isn't set")
+        }
+        var c = Client(server: try serverURL(address))
+        do { _ = try await c.signIn(password: "wrong"); XCTFail("signed in") } catch let p as Problem { XCTAssertEqual(p.message, "That password isn’t right.") }
+        do { _ = try await c.data("GET", "/overview"); XCTFail("not signed in") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
+        c.token = try await c.signIn(password: "made-up-password")
+        // The server's day, not this machine's, which can be in another time zone.
+        let today = (try await c.send("GET", "/cash") as CashPage).today, now = try XCTUnwrap(Day.date(today))
+
+        for (range, _) in Overview.ranges {
+            let o: Overview = try await c.send("GET", Overview.path(range: range))
+            XCTAssertNotNil(o.change(.net)?.when, range)
+        }
+        let o: Overview = try await c.send("GET", Overview.path(range: "all"))
+        XCTAssertEqual(o.accounts.count, 8)
+        XCTAssertEqual(o.closedAccounts.map(\.name), ["Car loan"])
+        let year: Overview = try await c.send("GET", Overview.path(range: "1y"))
+        XCTAssertEqual(year.closedAccounts.count, 0)
+        XCTAssertEqual(o.points(.debts).last?.amount(.debts), o.amount(.debts))
+        XCTAssertEqual(o.backupFailed, false)
+        XCTAssertEqual(o.net, o.assets + o.debts)
+        XCTAssertGreaterThan(o.series.count, 30)
+        XCTAssertEqual(AccountGroup.allCases.map { o.total($0) }.enumerated().reduce(0) { $0 + ($1.offset == 3 ? -$1.element : $1.element) }, o.net)
+
+        var paging = ChangesPaging()
+        let c12: Changes = try await c.send("GET", paging.path)
+        paging.earlier(than: c12)
+        let older: Changes = try await c.send("GET", paging.path)
+        XCTAssertLessThan(try XCTUnwrap(older.periods.last).id, try XCTUnwrap(c12.periods.first).id)
+        paging.by = "year"
+        let all: Changes = try await c.send("GET", paging.path)
+        XCTAssertEqual(c12.periods.count, 12)
+        XCTAssertTrue(c12.earlier)
+        XCTAssertEqual(o.why?.id, c12.shown(nil)?.id)
+        XCTAssertEqual(all.periods.reduce(0) { $0 + $1.cents }, o.net)
+        XCTAssertTrue(c12.periods.flatMap(\.parts).allSatisfy { $0.kind != nil })
+
+        let card = try XCTUnwrap(o.accounts.first { $0.name == "Travel card" })
+        var form = BalanceForm(account: card, old: nil, now: now)
+        form.text = "500"
+        var request = try form.request()
+        let _: Done = try await c.send(request.method, request.path, body: request.body)
+        var d: AccountDetail = try await c.send("GET", AccountDetail.path(card.id, range: nil))
+        XCTAssertEqual(d.account.shown, 50_000)
+        XCTAssertNil(d.positions)
+        form = BalanceForm(account: d.account, old: try XCTUnwrap(d.balances.first))
+        XCTAssertFalse(form.canSave)
+        form.text = "600"
+        request = try form.request()
+        let _: Done = try await c.send(request.method, request.path, body: request.body)
+        d = try await c.send("GET", card.path)
+        XCTAssertEqual(d.account.shown, 60_000)
+        let _: Done = try await c.send("DELETE", try XCTUnwrap(d.balances.first).path)
+        d = try await c.send("GET", card.path)
+        XCTAssertEqual(d.balances.count, 6)
+        XCTAssertEqual(d.chart?.range, "1y")
+        d = try await c.send("GET", AccountDetail.path(card.id, range: "all"))
+        XCTAssertGreaterThanOrEqual(d.history.count, 6)
+
+        XCTAssertNil(d.outlook)
+
+        let home = try XCTUnwrap(o.accounts.first { $0.name == "Home loan" })
+        XCTAssertFalse(home.isStale())
+        d = try await c.send("GET", "/accounts/\(home.id)")
+        XCTAssertEqual(d.outlook?.next.map { $0.interest + $0.principal }, 190_000)
+        XCTAssertNotNil(d.outlook?.payoff)
+
+        let b = try XCTUnwrap(o.accounts.first { $0.name == "Index brokerage" })
+        d = try await c.send("GET", "/accounts/\(b.id)")
+        XCTAssertEqual(d.positions?.count, 3)
+        let h: Holdings = try await c.send("GET", "/holdings")
+        XCTAssertEqual(h.total, o.total(.investments))
+        XCTAssertEqual(h.byHolding.total, h.total)
+        XCTAssertEqual(h.byAccount.total, h.total)
+        XCTAssertEqual(h.shownAccounts.map(\.name).sorted(), ["401(k)", "Index brokerage"])
+        do { _ = try await c.data("POST", "/prices/refresh"); XCTFail("prices are off") } catch let p as Problem { XCTAssertEqual(p.message, "Turn on automatic prices first.") }
+
+        let page: RetirementPage = try await c.send("GET", "/retirement")
+        let r = try XCTUnwrap(page.result)
+        XCTAssertEqual(page.track?.expected, page.investments)
+        XCTAssertNotNil(page.track?.earlyUntil)
+        XCTAssertGreaterThan(page.track?.before?.count ?? 0, 20)
+        XCTAssertEqual(o.goals.first?.cents, r.need.goal)
+        XCTAssertEqual(r.rates.count, 3)
+        XCTAssertFalse(r.isEmpty)
+
+        var cash: CashPage = try await c.send("GET", "/cash")
+        XCTAssertEqual(cash.years.count, 2)
+        XCTAssertEqual(cash.years[1].start, cash.years[0].end)
+        XCTAssertEqual(cash.years[1].target?.name, "New kitchen")
+        XCTAssertTrue(cash.years.allSatisfy { $0.lowestRow != nil || $0.ahead?.name == "" })
+        XCTAssertEqual(cash.years[1].rows.first { $0.kind == "vest" }?.note, "20 shares × $251.20 × 65%")
+        var check = CheckForm(year: cash.years[0], now: now)
+        check.text = "9,876"
+        let _: Done = try await c.send("POST", "/cash/checks", body: try check.request())
+        cash = try await c.send("GET", "/cash")
+        XCTAssertEqual(cash.years[0].planned(on: cash.today, loan: false), 987_600)
+
+        let checkin: Checkin = try await c.send("GET", "/checkin")
+        XCTAssertEqual(checkin.accounts.filter { $0.hasPositions }.count, 2)
+        let bank = try XCTUnwrap(checkin.accounts.first { $0.account.name == "Everyday checking" }), was = try XCTUnwrap(bank.account.cents)
+        let saved: CheckinResult = try await c.send("POST", "/checkin", body: CheckinRequest(balances: [.init(id: bank.id, cents: was + 100)], same: [b.id]))
+        XCTAssertEqual(saved.saved, 2)
+        XCTAssertEqual(saved.net - saved.before, 100)
+
+        XCTAssertEqual(home.paidOff, false)
+        let _: Done = try await c.send("POST", "/accounts/\(home.id)/balances", body: NewBalance(cents: 0, date: today))
+        d = try await c.send("GET", "/accounts/\(home.id)")
+        XCTAssertEqual(d.account.paidOff, true)
+        XCTAssertTrue(d.account.canMarkClosed)
+        let _: Done = try await c.send("PATCH", home.path, body: CloseAccount())
+        d = try await c.send("GET", home.path)
+        XCTAssertTrue(d.account.closed)
+
+        _ = try await c.data("POST", "/logout")
+        do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
+        do { _ = try await Client(server: URL(string: "http://127.0.0.1:9")!).data("GET", "/session"); XCTFail("no server") } catch let p as Problem { XCTAssertEqual(p.kind, .offline) }
+    }
+}

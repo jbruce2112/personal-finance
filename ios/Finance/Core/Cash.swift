@@ -109,4 +109,102 @@ struct CashPage: Decodable {
     }
 }
 
-struct NewCheck: Encodable { let date: String; let of: String; let cents: Int }
+struct NewCheck: Encodable, Equatable { let date: String; let of: String; let cents: Int }
+
+// What the cash plan's page says.
+
+extension CashPage {
+    /// A sentence under the chart.
+    struct Note: Equatable {
+        enum Kind { case bad, good, target }
+        let kind: Kind
+        let text: String
+    }
+    struct Line: Equatable { let title: String; let amount: String }
+    /// What there is to do about real balances.
+    enum Offer: Equatable {
+        /// The plan follows an account, so its balance is updated like any other.
+        case update(String)
+        case compare
+    }
+
+    func notes(_ y: Year) -> [Note] {
+        var notes: [Note] = []
+        let cushion = settings.cushion
+        if y.year >= Int(today.prefix(4)) ?? 0, cushion > 0 {
+            if let u = y.under {
+                notes.append(Note(kind: .bad, text: u.note(cushion: cushion)))
+            } else {
+                notes.append(Note(kind: .good, text: "Stays above your \(Money.whole(cushion)) cushion\(y.ahead == nil ? " all year" : " for the rest of the year")."))
+            }
+        }
+        if let t = y.target {
+            let left = t.cents - y.end
+            notes.append(Note(kind: .target, text: left > 0 ? "\(t.name) costs \(Money.whole(t.cents)), which is \(Money.whole(left)) more than \(y.year) ends with." : "\(y.year) ends with enough for \(t.name), with \(Money.whole(-left)) to spare."))
+        }
+        if let payoff, let loan = settings.loan, payoff.hasPrefix(String(y.year)) { notes.append(Note(kind: .good, text: "\(loan.name) is paid off on \(Day.label(payoff)).")) }
+        return notes
+    }
+    /// Nil when the year starts without a loan.
+    func loanLine(_ y: Year) -> Line? {
+        guard let loan = settings.loan, let owed = y.loanEnd, y.loanStart != 0 else { return nil }
+        return Line(title: "\(loan.name) at the end", amount: owed == 0 ? "Paid off" : Money.whole(owed))
+    }
+    /// Nil for a year that hasn't begun, because real balances can't be in the future.
+    func offer(_ y: Year) -> Offer? {
+        if let fund = follow?.fund { return .update("The plan follows \(fund.label), last updated \(Day.label(fund.asOf))") }
+        return "\(y.year)-01-01" <= today ? .compare : nil
+    }
+    /// Below the cushion.
+    func isLow(_ r: Row) -> Bool { r.balance < settings.cushion }
+}
+
+extension CashPage.Row {
+    var subtitle: String { [Day.label(date), note].compactMap { $0 }.joined(separator: " · ") }
+}
+
+extension CashPage.Year {
+    /// One for each event, and one that carries the balance to the end of the year.
+    var balances: [DayAmount] {
+        (rows.map { ($0.date, $0.balance) } + [("\(year)-12-31", end)]).compactMap { date, cents in Day.date(date).map { DayAmount(date: $0, cents: cents) } }
+    }
+    /// What's above the chart: the lowest point, or the day a finger is on.
+    struct Headline: Equatable { let title: String; let cents: Int; let note: String }
+    func headline(picked: Date?) -> Headline {
+        if let picked {
+            let day = Day.iso(picked), at = rows.last { $0.date <= day } ?? rows[0]
+            return Headline(title: "\(main) on \(Day.label(max(day, at.date)))", cents: at.balance, note: "After \(at.name)")
+        }
+        let low = lowest
+        let after = low.name.isEmpty ? "" : ["Starting balance", "Initial"].contains(low.name) ? ", at the start" : ", after \(low.name)"
+        return Headline(title: "Lowest point \(ahead == nil ? "in" : "left in") \(year)", cents: low.cents, note: "\(Day.label(low.date))\(after)")
+    }
+    /// The chart read out.
+    var spoken: String { "Running balance in \(year), lowest \(Money.whole(lowest.cents)) on \(Day.label(lowest.date))" }
+    var planTitle: String { "\(year) plan" }
+    var rowsFooter: String { "The smaller figure is what’s left in \(main) after each event." }
+}
+
+/// A real balance of the fund, typed to compare the plan with.
+struct CheckForm {
+    let year: CashPage.Year
+    var text = ""
+    var date: Date
+    /// From the start of the plan's year to its end, or today if that comes first.
+    let days: ClosedRange<Date>
+
+    init(year y: CashPage.Year, now: Date = .now) {
+        year = y
+        let first = Day.date(y.rows[0].date) ?? .distantPast, last = min(Day.date("\(y.year)-12-31") ?? now, now)
+        days = first...max(first, last)
+        date = max(first, last)
+    }
+
+    var footer: String { "The plan says \(Money.whole(year.planned(on: Day.iso(date), loan: false))). After you save, it continues from your figure." }
+    var canSave: Bool { !text.isEmpty }
+    mutating func flip() { text = Money.flipped(text) }
+    func request() throws -> NewCheck {
+        guard let c = Money.cents(text) else { throw Problem(message: "Enter the balance as a number.") }
+        return NewCheck(date: Day.iso(date), of: "fund", cents: c)
+    }
+}

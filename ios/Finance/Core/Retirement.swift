@@ -74,3 +74,60 @@ func rateLabel(_ x: Double) -> String { percent(x, digits: (x * 1000).rounded().
 
 /// The age a goal is reached, in words.
 func when(_ age: Int?, now: Int) -> String { age.map { $0 <= now ? "Now" : "Age \($0)" } ?? "Not by 100" }
+
+// What the retirement page says.
+
+extension RetirementPage {
+    var goalTitle: String { "At \(rate) a year, your goal" }
+    /// The goal at the other returns; the one in use is the headline.
+    var otherRates: [Rate] { result?.rates.filter { $0.growth != input.growth } ?? [] }
+}
+
+extension RetirementPage.Rate {
+    var label: String { "\(rateLabel(growth)) a year" }
+}
+
+extension RetirementPage.Result {
+    var targetNote: String { "Your target is age \(target)." }
+    var savedNote: String? { progress.map { "\(percent($0)) of your goal saved" } }
+    var atTargetTitle: String { "Savings at \(target)" }
+    /// The ages the chart spans. A chart needs two.
+    var ages: ClosedRange<Int> { age...max(age + 1, shown.last?.age ?? age) }
+    /// The chart read out.
+    func spoken(rate: String) -> String { "Savings by age at \(rate) a year. \(headline) for the goal of \(Money.whole(need.goal))." }
+}
+
+extension RetirementPage.Track {
+    /// How things stand. Having exactly what was expected counts as on track.
+    enum Pace: Equatable { case ended, early, behind, onTrack }
+    func pace(now: Int) -> Pace {
+        guard let expected else { return .ended }
+        return earlyUntil != nil ? .early : now < expected ? .behind : .onTrack
+    }
+
+    struct Line: Identifiable {
+        let isExpected: Bool
+        let points: [DayAmount]
+        var id: String { isExpected ? "Expected" : "Your investments" }
+    }
+    /// What was expected, then what really happened.
+    var lines: [Line] {
+        func point(_ day: String, _ cents: Int?) -> DayAmount? {
+            guard let date = Day.date(day), let cents else { return nil }
+            return DayAmount(date: date, cents: cents)
+        }
+        let expected = history.compactMap { point($0.date, $0.expected) } + ahead.compactMap { point($0.date, $0.cents) }
+        let real = (before ?? []).compactMap { point($0.date, $0.cents) } + history.compactMap { point($0.date, $0.cents) }
+        return [Line(isExpected: true, points: expected), Line(isExpected: false, points: real)]
+    }
+    /// Whether the word "Today" goes above its dot: on the side away from the projection, so the line doesn't cross it.
+    var todayIsAbove: Bool {
+        let lines = lines, now = lines[1].points.last
+        return (now?.cents ?? 0) > (lines[0].points.first { $0.date == now?.date }?.cents ?? .max)
+    }
+    /// The chart read out.
+    var spoken: String { "Your investments since \(Day.label(before?.first?.date ?? date)), beside what you expected" }
+    var footer: String {
+        "Compared with your projection from \(Day.label(date)), in actual dollars, so it includes inflation.\(newAccounts > 0 ? " Investment accounts added since then change the comparison." : "")"
+    }
+}

@@ -202,9 +202,9 @@ npm install
 npm run dev:server   # API on :8080, data in server/data
 npm run dev:web      # web app on :5173
 npm test
-swift test --package-path ios   # the iPhone app's shared code; also runs on Linux
+swift test --package-path ios   # the iPhone app's shared code; also runs on Linux. FINANCE_SERVER=<a seeded server> adds the real one
 ```
 
-The **iPhone app** workflow tests that shared code and checks that the app builds. Nothing opens the app's screens, so look at them in a simulator after changing one; `ios/seed.mjs` fills an empty server with made-up figures for that. It runs only on pull requests that touch `ios`.
+What the iPhone app says and works out lives in `ios/Finance/Core`, where `ios/CoreTests` can test it. CI runs those tests on every pull request and push, against a server filled with made-up figures by `ios/seed.mjs`, and lists their coverage. The **iPhone app** workflow checks that the app builds, on pull requests that touch `ios`. Nothing opens the app's screens, so look at them in a simulator after changing one; the same seed gives you something to look at.
 
 `server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/retirement.ts` works out retirement. There used to be a Plan page with what-if plans and goals. Saved ones stay in the database, `plans.ts` and `projection.ts` still serve them to older iPhone apps, and **Settings** can save the plans to a file. Tests use made-up data; never commit real statements.
