@@ -7,7 +7,7 @@ import { Card, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui'
 const RANGES = [['1m', '1M'], ['6m', '6M'], ['ytd', 'YTD'], ['1y', '1Y'], ['5y', '5Y'], ['all', 'All']];
 
 export function Overview() {
-  const [range, setRange] = useState('all'), { data: o, error, reload } = useApi(`/overview?range=${range}`), [adding, setAdding] = useState(false), [measure, setMeasure] = useState<Measure>('net');
+  const [range, setRange] = useState('1y'), { data: o, error, reload } = useApi(`/overview?range=${range}`), [adding, setAdding] = useState(false), [measure, setMeasure] = useState<Measure>('net');
   if (error) return <LoadError error={error} retry={reload} />;
   if (!o) return null;
   const open = o.accounts.filter((a: any) => !a.closed), due = open.filter((a: any) => a.due).length, add = adding && <AddAccount onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />;
@@ -25,11 +25,8 @@ export function Overview() {
       {due > 0 && <div className="nudge card"><span><b>Time to update balances</b><small className="muted">{due === 1 ? '1 account needs' : `${due} accounts need`} an update.</small></span><a className="button primary" href="#/checkin">Update balances</a></div>}
       <Card>
         <div className="hero">
-          <h1>{pick('net')}</h1><div className="stats">{pick('assets')}{pick('debts')}</div>
+          <div><h1>{pick('net')}</h1><Change measure={measure} change={o.change[measure]} /></div><div className="stats">{pick('assets')}{pick('debts')}</div>
         </div>
-        <ul className="changes">{o.changes.map((c: any) => (
-          <li key={c.label}><span className="muted">{measure === 'net' ? c.label : `Net worth, ${c.label.toLowerCase()}`}</span> <b className={c.cents < 0 ? 'down' : 'up'}><span aria-hidden="true">{c.cents < 0 ? '▼' : '▲'}</span> {signed(c.cents)}{c.pct !== null && ` (${pct(c.pct)})`}</b>
-            {c.newAccounts > 0 && <small className="muted"> includes {c.newAccounts} account{c.newAccounts > 1 ? 's' : ''} with no balance before then</small>}</li>))}</ul>
         <div className="seg" role="group" aria-label="Time range">{RANGES.map(([v, l]) => <button key={v} aria-pressed={range === v} onClick={() => setRange(v)}>{l}</button>)}</div>
         <NetWorthChart points={o.series} measure={measure} since={measure === 'net' ? o.series[0]?.date ?? null : o.since[measure]} />
       </Card>
@@ -53,6 +50,23 @@ export function Overview() {
       </section>
       {add}
     </>
+  );
+}
+
+const PERIODS: Record<string, string> = { '1m': 'in the past month', '6m': 'in the past 6 months', ytd: 'this year', '1y': 'in the past year', '5y': 'in the past 5 years' };
+interface RangeChange { period: string | null; since: string; cents: number; pct: number | null; added: { name: string; cents: number }[] }
+/** How much the figure in the chart changed over the chosen range. */
+function Change({ measure, change: c }: { measure: Measure; change: RangeChange | null }) {
+  const [open, setOpen] = useState(false);
+  if (!c) return null;
+  const when = (c.period && PERIODS[c.period]) ?? `since ${day(c.since)}`, size = Math.abs(c.pct ?? 0), flat = Math.abs(c.cents) < 50;
+  return (
+    <div className="change">
+      <p>{measure !== 'net' && `${MEASURES[measure]} `}{flat ? <span className="muted">{measure === 'net' ? 'No change' : 'no change'} {when}</span> : <>
+        <b className={(c.cents < 0) === (measure === 'debts') ? 'up' : 'down'}><span role="img" aria-label={c.cents < 0 ? 'down' : 'up'}>{c.cents < 0 ? '▼' : '▲'}</span> {money(Math.abs(c.cents))}{c.pct !== null && ` (${size < 0.0005 ? '<0.1%' : pct(size)})`}</b> <span className="muted">{when}</span></>}
+        {c.added.length > 0 && <button className="about" aria-expanded={open} aria-label="New accounts in this change" title="New accounts in this change" onClick={() => setOpen(!open)}><i aria-hidden="true">i</i></button>}</p>
+      {open && c.added.length > 0 && <div className="muted small"><p>Includes {c.added.length === 1 ? 'an account' : `${c.added.length} accounts`} with no balance before then:</p><ul>{c.added.map((a, i) => <li key={i}><span>{a.name}</span><span>{signed(a.cents)}</span></li>)}</ul></div>}
+    </div>
   );
 }
 

@@ -139,8 +139,21 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       // Adding an old account today isn't growth, so say how many accounts the earlier figure lacks.
       return then.known ? { label, since: d, cents: current.net - then.net, pct: then.net > 0 ? (current.net - then.net) / then.net : null, newAccounts: current.known - then.known } : null;
     };
+    /** What the chosen range changed, from the day its chart starts. `period` is null when there's no figure from around the start of the range, and `since` says what it compares with instead. */
+    const changeIn = (m: 'net' | 'assets' | 'debts') => {
+      const start = m === 'net' ? series[0]?.date : since(m), slack = { '1m': 10, '6m': 31, ytd: 31, '1y': 45, '5y': 90 }[range as string];
+      if (!start || start >= now) return null;
+      const nearest = known.filter((x) => x <= start).at(-1) ?? start, near = start === from && slack !== undefined && Date.parse(start) - Date.parse(nearest) <= slack * 864e5;
+      // What you owe is a plain number here, so owing more is a plus.
+      const sign = m === 'debts' ? -1 : 1, then = v.totals(start)[m] * sign, cents = current[m] * sign - then;
+      // An old account added today isn't growth, so name the ones the earlier figure lacks.
+      const added = v.accounts.map((l) => ({ name: l.account.name, cents: v.value(l, start) === null ? (v.value(l, now) ?? 0) * sign : 0 })).filter((a) => (m === 'net' ? a.cents !== 0 : a.cents > 0));
+      return { period: near ? range as string : null, since: near ? start : nearest, cents, pct: then > 0 ? cents / then : null, added };
+    };
     return {
       ...current, backupFailed: backups?.failed ?? false, accounts: v.accounts.map((l) => ({ ...summarize(v, l, now), inRange: inRange(l) })), series, since: { assets: since('assets'), debts: since('debts') },
+      change: { net: changeIn('net'), assets: changeIn('assets'), debts: changeIn('debts') },
+      // Older iPhone apps read this list.
       changes: [change('1 month', back(now, 1), 10), change('This year', `${+now.slice(0, 4) - 1}-12-31`, 31), change('1 year', back(now, 12), 45)].filter(Boolean),
       why: latestChange(v, now),
       // A list, because that's what older iPhone apps read.
