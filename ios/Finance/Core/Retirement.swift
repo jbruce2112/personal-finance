@@ -42,11 +42,16 @@ struct RetirementPage: Decodable {
         /// Missing once the projection has run out.
         let expected: Int?
         let newAccounts: Int
+        /// Until when it's too early to say ahead or behind. Missing after that, and from an older server.
+        let earlyUntil: String?
+        /// Real balances from before the projection began. Missing from an older server.
+        let before: [Next]?
         let history: [Past]
         let ahead: [Next]
 
         func verdict(now: Int) -> String {
             guard let expected else { return "You’ve passed \(age), the age this projection ran to." }
+            if let earlyUntil { return "Too early to tell. From \(Day.label(earlyUntil)), this says whether you’re ahead or behind." }
             let off = now - expected
             return off == 0 ? "You’re right where you expected to be." : "You’re \(Money.whole(abs(off))) \(off < 0 ? "behind" : "ahead of") where you expected to be."
         }

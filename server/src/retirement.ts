@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { addMonths } from './cash.js';
 import { getSetting, isInvestment, setSetting, type Db } from './db.js';
 import { blankRetirement, getRates, savedRetirement, setRates, upgradeRetirement, yearlySpend, type Retirement } from './figures.js';
 import { body, HttpError } from './http.js';
@@ -64,12 +65,15 @@ export function trackable(r: Retirement, f: Facts): Tracked['points'] {
     .map((x) => ({ date: x.date, cents: Math.round(x.cents * (1 + r.inflation) ** (x.date === f.date ? 0 : yearsUntil(f.date, +x.date.slice(0, 4)))) }));
 }
 const investmentAccounts = (v: Valuer, d: string) => v.accounts.filter((l) => isInvestment(l.account.kind) && v.value(l, d) !== null).length;
-/** How the real balances compare with a tracked projection. */
+/** How the real balances compare with a tracked projection. The first month only shows ordinary market moves, so `earlyUntil` is when to start judging. */
 export function pace({ points, accounts, ...t }: Tracked, v: Valuer, now: string) {
   const ahead = points.findIndex((p) => p.date >= `${+now.slice(0, 4) + 1}${now.slice(4)}`);
+  const mine = v.accounts.filter((l) => isInvestment(l.account.kind)), dates = (from: string, to: string) => v.changeDates(from, to, 260, mine), early = addMonths(t.date, 1);
   return {
-    ...t, expected: between(points, now, 'cents'), newAccounts: Math.max(0, investmentAccounts(v, now) - accounts),
-    history: v.changeDates(t.date, now).map((d) => ({ date: d, cents: v.totals(d).investments, expected: between(points, d, 'cents') })),
+    ...t, earlyUntil: now < early ? early : null, expected: between(points, now, 'cents'), newAccounts: Math.max(0, investmentAccounts(v, now) - accounts),
+    /** Up to two years of real balances from before the projection began. */
+    before: dates(addMonths(t.date, -24), t.date).filter((d) => d < t.date && investmentAccounts(v, d) > 0).map((d) => ({ date: d, cents: v.totals(d).investments })),
+    history: dates(t.date, now).map((d) => ({ date: d, cents: v.totals(d).investments, expected: between(points, d, 'cents') })),
     /** The next year or so, for the chart. */
     ahead: (ahead < 0 ? points : points.slice(0, ahead + 1)).filter((p) => p.date > now),
   };

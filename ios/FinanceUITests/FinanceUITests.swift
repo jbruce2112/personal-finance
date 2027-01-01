@@ -153,8 +153,10 @@ final class FinanceUITests: XCTestCase {
         XCTAssertTrue(text("your goal").waitForExistence(timeout: 10))
         sleep(1)
         picture("6 Retirement")
-        for _ in 0..<4 where !text("Tracking started today").exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(text("Tracking started today").exists)
+        for _ in 0..<4 where !text("Too early to tell").exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(text("Too early to tell").exists)
+        app.swipeUp(velocity: .slow)
+        picture("6a On track")
         for _ in 0..<4 where !text("Your goal at other returns").exists { app.swipeUp() }
         XCTAssertTrue(text("15% a year").exists)
         picture("7 Retirement figures")
