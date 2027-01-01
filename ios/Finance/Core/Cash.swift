@@ -25,15 +25,13 @@ struct CashPage: Decodable {
         var isIn: Bool { !isCheck && cents > 0 }
         /// The first row and a real balance of the loan move no money.
         var hasAmount: Bool { !isLoanCheck && kind != "initial" }
-        /// The icon that says what the row is, as in the web app.
-        var symbol: String {
+        /// One of four icons, as in the web app: money in, money out, a project or a loan payment. The first row and real balances have none.
+        var symbol: String? {
             switch kind {
-            case "check", "loan": "checkmark"
-            case "initial": "minus"
+            case "check", "loan", "initial": nil
             case "scheduled", "payment", "extra": "creditcard"
             case "project": "house"
-            case "vest": "chart.line.uptrend.xyaxis"
-            default: cents < 0 ? "arrow.up.right" : "arrow.down.left"
+            default: cents < 0 ? "minus" : "plus"
             }
         }
         var note: String? {

@@ -107,10 +107,12 @@ private struct CashRow: View {
     var body: some View {
         let spend = Look.shared.color.spend, fill = spend.main.opacity(scheme == .dark ? 0.18 : 0.08)
         HStack(alignment: .firstTextBaseline) {
-            Image(systemName: r.symbol).font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(r.isOut ? spend.tint : r.isCheck || r.isLoanCheck ? Color.up : .secondary)
+            // Rows without an icon keep its space, so the names line up.
+            Image(systemName: r.symbol ?? "minus").font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(r.isOut ? spend.tint : r.isIn ? Color.up : .secondary)
                 .frame(width: 28, height: 28)
-                .background { if r.isOut { Circle().fill(fill) } else { Circle().strokeBorder(.quaternary) } }
+                .background { Circle().fill(r.isOut ? fill : r.isIn ? Color.moneyIn : Color.secondary.opacity(0.12)) }
+                .opacity(r.symbol == nil ? 0 : 1)
                 .padding(.trailing, 4)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -137,8 +139,9 @@ private struct CashRow: View {
 }
 
 private extension Color {
-    // The web app's color for a real balance.
+    // The web app's soft green, behind a real balance and the money in icon.
     static let realBalance = Color(0xE9F7EC, 0x14301A)
+    static let moneyIn = realBalance
 }
 
 private struct EnterBalanceView: View {
