@@ -68,6 +68,28 @@ import XCTest
         XCTAssertEqual(defaults.string(forKey: "color"), "pink")
     }
 
+    func testTwoFailuresGoBackToTheColorTheServerHas() async {
+        let (look, session, server, defaults) = setUpLook(stored: "green")
+        server.answer = { request in
+            if sent(request)?["color"] as? String == "teal" { try? await look.choose(.pink, session) }
+            return reply(500)
+        }
+        do { try await look.choose(.teal, session); XCTFail("chosen") } catch {}
+        XCTAssertEqual(look.color, .green)
+        XCTAssertEqual(defaults.string(forKey: "color"), "green")
+    }
+
+    func testAnEarlierChoiceThatWorkedIsShownWhenALaterOneFailed() async throws {
+        let (look, session, server, _) = setUpLook(stored: "green")
+        server.answer = { request in
+            guard sent(request)?["color"] as? String == "teal" else { return reply(500) }
+            try? await look.choose(.pink, session)
+            return reply()
+        }
+        try await look.choose(.teal, session)
+        XCTAssertEqual(look.color, .teal)
+    }
+
     func testAnAnswerAskedForBeforeAChoiceIsIgnored() async {
         let (look, session, server, _) = setUpLook()
         server.answer = { request in

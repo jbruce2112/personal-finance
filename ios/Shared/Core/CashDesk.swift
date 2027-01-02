@@ -446,3 +446,31 @@ struct PlanSettingsForm {
         return Change(method: "PUT", path: "/cash/settings", body: .object(b))
     }
 }
+
+/// The cash plan with the stock price down. An answer counts only under the choice it was worked out for.
+struct CashWhatIf {
+    /// The choice on screen, as a percentage off.
+    private(set) var drop = 0
+    /// Why the last choice couldn't be worked out.
+    private(set) var error: String?
+    private var answer: (drop: Int, desk: CashDesk)?
+    /// The last choice there was an answer for, which is where a failed one goes back to.
+    private var good = 0
+
+    var plan: CashDesk? { answer.flatMap { drop > 0 && $0.drop == drop ? $0.desk : nil } }
+    mutating func choose(_ new: Int) {
+        drop = new
+        error = nil
+        if new == 0 { good = 0; answer = nil }
+    }
+    mutating func answered(_ desk: CashDesk, for asked: Int) {
+        guard asked == drop else { return }
+        answer = (asked, desk)
+        good = asked
+    }
+    mutating func failed(_ message: String, for asked: Int) {
+        guard asked == drop else { return }
+        error = message
+        if answer?.drop != asked { drop = good }
+    }
+}

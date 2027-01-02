@@ -154,6 +154,36 @@ final class EditingTests: XCTestCase {
         XCTAssertNil(message { try f.request() })
     }
 
+    func testARowWithOnlyAPriceAsksForTheRest() throws {
+        var f = HoldingsForm(try detail(account(id: 5, kind: "brokerage", group: "investments"), positions: []))
+        f.set(\.price, "5", of: f.rows[0].id)
+        XCTAssertEqual(message { try f.request() }, "Enter a quantity for every row.")
+    }
+
+    @MainActor func testDeletingAnAccountRemovesItsSavedPages() async throws {
+        let (session, _, _, saved) = phone(FakeServer())
+        for path in ["/accounts/1", "/accounts/1?range=5y", "/accounts/12"] { saved.write(path, Data("{}".utf8), tag: "t") }
+        try await session.save(Change(method: "DELETE", path: "/accounts/1/area"))
+        XCTAssertNotNil(saved.read("/accounts/1"))
+        try await session.save(Change(method: "DELETE", path: "/accounts/1"))
+        XCTAssertNil(saved.read("/accounts/1"))
+        XCTAssertNil(saved.read("/accounts/1?range=5y"))
+        XCTAssertNotNil(saved.read("/accounts/12"))
+    }
+
+    func testAnOverviewRemovesPagesOfAccountsItDoesNotList() throws {
+        let saved = freshSaved()
+        for path in ["/accounts/1", "/accounts/2?range=5y", "/cash"] { saved.write(path, Data("{}".utf8), tag: "t") }
+        saved.write("/overview?range=1m", Data("not an overview".utf8))
+        XCTAssertNotNil(saved.read("/accounts/2?range=5y"))
+        // A closed account that had nothing in this time is still listed.
+        let list = json(["net": 0, "assets": 0, "debts": 0, "byGroup": [:], "accounts": [account(id: 1, closed: true, inRange: false)], "series": [], "goals": []])
+        saved.write("/overview?range=1m", try JSONSerialization.data(withJSONObject: list))
+        XCTAssertNotNil(saved.read("/accounts/1"))
+        XCTAssertNil(saved.read("/accounts/2?range=5y"))
+        XCTAssertNotNil(saved.read("/cash"))
+    }
+
     func testTheListANewerBalanceReplaced() throws {
         let d = try full(account(kind: "brokerage", group: "investments"), ["lastPositions": ["date": "2029-12-31", "rows": [position()]]])
         let f = HoldingsForm(d)

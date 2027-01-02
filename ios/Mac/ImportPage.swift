@@ -94,7 +94,7 @@ private struct ImportReview: View {
     private func change(_ edit: @escaping (inout ImportChoices) -> Void) { Task { await session.importer.change(session, edit) } }
 
     var body: some View {
-        let tabs = p.tabs
+        let tabs = session.importer.tabs
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Review \(p.filename)").font(.title2.weight(.semibold)).lineLimit(2)

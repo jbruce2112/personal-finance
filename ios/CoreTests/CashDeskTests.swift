@@ -18,6 +18,36 @@ import XCTest
 
     private func said(_ run: () throws -> Any) -> String { do { _ = try run(); return "" } catch { return (error as? Problem)?.message ?? "\(error)" } }
 
+    func testAWhatIfCountsOnlyUnderItsOwnChoice() throws {
+        let ten = try desk(), d = try desk(price: "9")
+        var w = CashWhatIf()
+        w.choose(10)
+        XCTAssertNil(w.plan)
+        w.answered(ten, for: 10)
+        XCTAssertNotNil(w.plan)
+        w.choose(20)
+        XCTAssertNil(w.plan)
+        // An answer for a choice that's gone changes nothing.
+        w.answered(d, for: 30)
+        w.failed("Late.", for: 30)
+        XCTAssertNil(w.plan)
+        XCTAssertNil(w.error)
+        w.failed("No.", for: 20)
+        XCTAssertEqual([w.drop], [10])
+        XCTAssertNotNil(w.plan)
+        XCTAssertEqual(w.error, "No.")
+        // Loading the same choice again keeps its figures if that fails.
+        w.failed("Still no.", for: 10)
+        XCTAssertEqual(w.drop, 10)
+        w.choose(0)
+        XCTAssertNil(w.plan)
+        XCTAssertNil(w.error)
+        w.choose(10)
+        XCTAssertNil(w.plan)
+        w.failed("No.", for: 10)
+        XCTAssertEqual(w.drop, 0)
+    }
+
     /// The cases of server/test/drop.test.ts.
     func testDropDates() async {
         func drop(_ list: [String], _ i: Int, _ gap: Int, today: String = "2029-06-01") -> String? {

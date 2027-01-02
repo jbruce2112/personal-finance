@@ -254,7 +254,9 @@ struct ImportFile {
 /// Takes files one at a time: the server reads one, someone looks it over, and then it's saved.
 @MainActor @Observable final class Importer {
     private(set) var queue: [ImportFile] = []
-    private(set) var preview: ImportPreview?
+    private(set) var preview: ImportPreview? { didSet { tabs = preview?.tabs ?? [] } }
+    /// Worked out once for each preview. A long file has thousands of rows.
+    private(set) var tabs: [ImportTab] = []
     private(set) var choices = ImportChoices()
     private(set) var isBusy = false
     private(set) var error: String?
@@ -294,14 +296,16 @@ struct ImportFile {
     /// Changes how the file is read, and reads it again.
     func change(_ session: Session, _ edit: (inout ImportChoices) -> Void) async {
         guard let p = preview, !isBusy else { return }
+        // The choices of the preview on screen, which is what would be imported.
+        let shown = choices
         edit(&choices)
         isBusy = true
         defer { isBusy = false }
         do {
             let body = choices.body
-            preview = try await session.run { try await $0.send("POST", "/imports/\(p.id)/preview", body: body) }
+            preview = try await session.run { try Client.decode(await $0.data("POST", "/imports/\(p.id)/preview", body: body, slow: true)) }
             error = nil
-        } catch is CancellationError {} catch { self.error = error.localizedDescription }
+        } catch is CancellationError { choices = shown } catch { choices = shown; self.error = error.localizedDescription }
     }
 
     func commit(_ session: Session) async {

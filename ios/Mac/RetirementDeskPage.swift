@@ -5,7 +5,8 @@ struct RetirementDeskPage: View {
     @Environment(Session.self) private var session
     @State private var desk: RetirementDesk?
     /// The answer for figures that aren't saved.
-    @State private var live: RetirementLook?
+    @State private var trial = RetirementTrial()
+    /// Why the last save didn't work.
     @State private var error: String?
     @State private var busy = false
     @State private var loaded = false
@@ -20,7 +21,7 @@ struct RetirementDeskPage: View {
     var body: some View {
         let changed = desk.map { session.retirement.isChanged(from: $0.input) } ?? false
         MacPage<RetirementDesk, _>(path: "/retirement", onLoad: { desk = $0 }) { d in
-            let input = session.retirement.input(over: d.input), look = live ?? d.look
+            let input = session.retirement.input(over: d.input), look = trial.look ?? d.look
             if let r = look.result {
                 if loaded { Banner(symbol: "checkmark.circle.fill") { Text("Retirement figures loaded.") } }
                 hero(look, r, input)
@@ -53,7 +54,7 @@ struct RetirementDeskPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if let d = desk, changed || error != nil { bar(d, changed) } }
         .sidePanel(isShown: showsInputs && desk?.look.result != nil, width: 340) {
-            if let d = desk { RetirementInputs(d: d, look: live ?? d.look, input: binding(d)) }
+            if let d = desk { RetirementInputs(d: d, look: trial.look ?? d.look, input: binding(d)) }
         }
         .toolbar { if desk?.look.result != nil { ToolbarItem { Button("Figures", systemImage: "sidebar.trailing") { showsInputs.toggle() }.help("Show or hide the figures") } } }
         .task(id: Typed(input: changed ? desk.map { session.retirement.input(over: $0.input) } : nil)) { await tryOut() }
@@ -69,23 +70,31 @@ struct RetirementDeskPage: View {
 
     /// Asks the server what the typed figures come to, once the typing pauses.
     private func tryOut() async {
-        guard let d = desk, session.retirement.isChanged(from: d.input) else { live = nil; error = nil; return }
-        do {
-            try await Task.sleep(for: .milliseconds(200))
-            let body = RetirementChange.save(session.retirement.input(over: d.input))
-            live = try await session.run { try await $0.send("POST", "/retirement/try", body: body) }
-            error = nil
-        } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        error = nil
+        guard let d = desk, session.retirement.isChanged(from: d.input) else { trial = RetirementTrial(); return }
+        let input = session.retirement.input(over: d.input)
+        var pause = Duration.milliseconds(200)
+        while true {
+            do {
+                try await Task.sleep(for: pause)
+                trial.answered(try await session.run { try await $0.send("POST", "/retirement/try", body: RetirementChange.save(input)) })
+                return
+            } catch is CancellationError { return } catch {
+                guard !Task.isCancelled, trial.failed(error, for: input) else { return }
+                pause = .seconds(4)
+            }
+        }
     }
 
     private func bar(_ d: RetirementDesk, _ changed: Bool) -> some View {
-        VStack(spacing: 0) {
+        let input = session.retirement.input(over: d.input)
+        return VStack(spacing: 0) {
             Divider()
             HStack {
-                if let error { Text(error).foregroundStyle(Color.down) } else { Text("You have changes that aren’t saved yet.").foregroundStyle(.secondary) }
+                if let error = error ?? trial.message(for: input) { Text(error).foregroundStyle(Color.down) } else { Text("You have changes that aren’t saved yet.").foregroundStyle(.secondary) }
                 Spacer()
                 Button("Discard") { session.retirement = RetirementDraft() }
-                Button("Save") { save(d) }.buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(!changed || error != nil)
+                Button("Save") { save(d) }.buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(!changed || trial.refuses(input))
             }
             .disabled(busy)
             .padding(.horizontal, 24).padding(.vertical, 12)
