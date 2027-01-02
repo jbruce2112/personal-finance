@@ -12,14 +12,19 @@ final class FakeServer: @unchecked Sendable {
     private(set) var requests: [URLRequest] = []
     private(set) var slow: [Bool] = []
     var answer: Answer
+    /// What the server sends beside an answer.
+    var headers: @Sendable (URLRequest) -> [String: String] = { _ in [:] }
+    private let lock = NSLock()
     init(_ answer: @escaping Answer = { _ in (200, Data("{}".utf8)) }) { self.answer = answer }
 
     var transport: Client.Transport {
         { request, slow in
-            self.requests.append(request)
-            self.slow.append(slow)
+            self.lock.withLock {
+                self.requests.append(request)
+                self.slow.append(slow)
+            }
             let (code, data) = try await self.answer(request)
-            return (data, HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: self.headers(request))!)
         }
     }
     /// "GET /api/session" and so on.

@@ -311,6 +311,17 @@ struct CheckinRequest: Encodable, Equatable {
 struct CheckinResult: Decodable, Equatable { let saved: Int; let before: Int; let net: Int }
 struct Credentials: Encodable { let password: String }
 
+/// Pages to fetch at once, each with the tag of the copy on this phone.
+struct PagesRequest: Encodable {
+    struct Ask: Encodable, Equatable { let path: String; let tag: String? }
+    let pages: [Ask]
+}
+struct PagesResult: Decodable {
+    /// `body` is left out when the tag sent still stands, and `status` is there instead when the page failed.
+    struct Page: Decodable { let path: String; let tag: String?; let body: String?; let status: Int? }
+    let pages: [Page]
+}
+
 extension Credentials {
     /// Whether the sign-in form is ready to send.
     static func canSend(address: String, password: String, busy: Bool) -> Bool { !busy && !address.isEmpty && !password.isEmpty }

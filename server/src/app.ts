@@ -17,6 +17,7 @@ import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSe
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
 import { loanRoutes, outlook } from './loans.js';
+import { pageRoutes } from './pages.js';
 import { buildPreview, commitImport, undoImport, type ImportOptions } from './import/pipeline.js';
 import { ImportError } from './import/types.js';
 import { isoDate, today } from './import/values.js';
@@ -67,6 +68,8 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       if (!OPEN.has(path) && !authed(req)) throw new HttpError(401, 'Please sign in.');
     }
   });
+  // Before the compression below.
+  pageRoutes(app);
   // Files are compressed when the web app is built; this does the answers. Only a string is JSON or text.
   app.addHook('onSend', async (req, reply, payload) => {
     if (typeof payload !== 'string' || payload.length < 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) return payload;

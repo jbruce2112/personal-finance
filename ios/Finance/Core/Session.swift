@@ -19,6 +19,8 @@ final class Session {
     /// What's typed in Update balances, so going back doesn't lose it. It's only in memory, and ends with the sign-in.
     var checkin = CheckinDraft()
     let saved: Saved
+    /// Loads the other pages before they're asked for.
+    let ahead = Ahead()
     private let tokens: any TokenStore
     private let defaults: UserDefaults
     private let transport: Client.Transport
@@ -37,6 +39,7 @@ final class Session {
         let token = try await c.signIn(password: password)
         try tokens.write(token)
         saved.clear()
+        ahead.reset()
         defaults.set(c.server, forKey: "server")
         c.token = token
         notice = nil
@@ -59,17 +62,50 @@ final class Session {
         }
     }
 
-    func refresh() { version += 1 }
+    func refresh() {
+        version += 1
+        ahead.reset()
+    }
 
     /// A page of the web app, such as /settings.
     func web(_ page: String) -> URL? { client?.web(page) }
 
     private func end(notice: String?) {
         tokens.delete()
+        ahead.reset()
         saved.clear()
         checkin = CheckinDraft()
         client?.token = nil
         self.notice = notice
+    }
+}
+
+extension Session {
+    /// A page from the server, or the saved copy when the server says that still stands. It's kept only if the sign-in it was asked with is still on.
+    /// `at` is when the figures were last known to be right, and `isNews` is false once there's been a reason to load again.
+    func page<T: Decodable>(_ path: String) async throws -> (value: T, at: Date, isNews: Bool) {
+        try await page(path, tag: saved.read(path)?.tag)
+    }
+    private func page<T: Decodable>(_ path: String, tag: String?) async throws -> (value: T, at: Date, isNews: Bool) {
+        let asked = version
+        let (answer, token) = try await run { c in (try await c.page(path, tag: tag), c.token) }
+        try Task.checkCancellation()
+        let isMine = client?.token == token, value: T
+        switch answer {
+        case .changed(let data, let new):
+            value = try Client.decode(data)
+            if isMine { saved.write(path, data, tag: new) }
+        case .unchanged:
+            guard isMine else { throw CancellationError() }
+            let copy = saved.read(path)
+            guard let copy, let v: T = try? Client.decode(copy.data) else {
+                saved.remove(path)
+                return try await page(path, tag: nil)
+            }
+            value = v
+            if copy.tag == tag { saved.confirm(path) }
+        }
+        return (value, (isMine ? saved.read(path)?.at : nil) ?? .now, isMine && version == asked)
     }
 }
 
@@ -80,7 +116,14 @@ final class Loader<T: Decodable> {
     private(set) var error: String?
     /// Set while the figures shown are a saved copy because the server couldn't be reached.
     private(set) var savedAt: Date?
+    /// The page the figures shown are from, and when they were last known to be right.
     private var path: String?
+    private var shownAt = Date.distantPast
+    /// The page asked for last, which an earlier request may still be behind.
+    private var asked: String?
+    private var missed = false
+    /// Said after the error when something else was picked and it can't be shown.
+    var missedNote: String? { missed ? "What you picked isn’t saved on this phone yet." : nil }
 
     /// What to say about a load, besides showing the figures.
     enum Status: Equatable {
@@ -95,20 +138,39 @@ final class Loader<T: Decodable> {
         return value == nil ? .failed(error) : .behind(error, savedAt: savedAt)
     }
 
-    func load(_ path: String, _ session: Session) async {
-        let copy = value == nil || path != self.path ? session.saved.read(path) : nil
-        if let copy, let v: T = try? Client.decode(copy.data) { value = v; self.path = path; error = nil; savedAt = nil }
+    /// `settled` hears true when what's shown is what was asked for, and false when it couldn't be and the choice should go back.
+    func load(_ path: String, _ session: Session, settled: (Bool) -> Void = { _ in }) async {
+        asked = path
+        // Going back to the page that's shown isn't asking for another one, so what was missed is still said.
+        let isOther = value == nil || path != self.path
+        if path != self.path { missed = false }
+        if let copy = session.saved.read(path), isOther || copy.at > shownAt, let v: T = try? Client.decode(copy.data) {
+            show(v, path, at: copy.at)
+            if isOther { error = nil; savedAt = nil }
+        }
+        if path == self.path { settled(true) }
         do {
-            let data = try await session.run { try await $0.data("GET", path) }
-            let v: T = try Client.decode(data)
-            try Task.checkCancellation()
-            value = v; self.path = path; error = nil; savedAt = nil
-            session.saved.write(path, data)
+            let page: (value: T, at: Date, isNews: Bool) = try await session.page(path)
+            // Only the newest request says what's shown.
+            guard asked == path else { return }
+            show(page.value, path, at: page.at); error = nil; savedAt = nil; missed = false
+            settled(true)
+            if page.isNews { session.ahead.loaded(path, session) }
         } catch is CancellationError {
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, asked == path else { return }
             self.error = error.localizedDescription
-            savedAt = path == self.path ? session.saved.read(path)?.at : nil
+            savedAt = value == nil ? nil : shownAt
+            if value != nil, path != self.path, (error as? Problem)?.kind == .offline {
+                missed = true
+                settled(false)
+            }
         }
+    }
+
+    private func show(_ value: T, _ path: String, at: Date) {
+        self.value = value
+        self.path = path
+        shownAt = at
     }
 }

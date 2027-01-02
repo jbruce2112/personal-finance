@@ -32,7 +32,9 @@ private func figure(_ n: Int) -> Data { Data("{\"n\":\(n)}".utf8) }
         let (server, session, saved) = signedIn()
         saved.write("/a", figure(7))
         let loader = loader
-        server.answer = { _ in
+        server.answer = { request in
+            // Loading ahead asks for other things afterwards.
+            guard request.url!.path == "/api/a" else { return (200, figure(8)) }
             let shown = await MainActor.run { loader.value }
             XCTAssertEqual(shown, Figure(n: 7))
             return (200, figure(8))
@@ -84,16 +86,102 @@ private func figure(_ n: Int) -> Data { Data("{\"n\":\(n)}".utf8) }
         XCTAssertEqual(loader.savedAt, try XCTUnwrap(saved.read("/b")?.at))
     }
 
-    // What happens today: with nothing saved for the new path, the old path's figures stay on screen
-    // under the error, with no "Showing figures from" note.
-    func testAnotherPathOfflineWithoutACopy() async {
-        let (server, session, _) = signedIn()
+    private let missedNote = "What you picked isn’t saved on this phone yet."
+
+    /// What the screen would be told, in order.
+    private func load(_ path: String, _ session: Session) async -> [Bool] {
+        var told: [Bool] = []
+        await loader.load(path, session) { told.append($0) }
+        return told
+    }
+
+    func testAnotherPathOfflineWithoutACopy() async throws {
+        let (server, session, saved) = signedIn()
+        var told = await load("/a", session)
+        XCTAssertEqual(told, [true])
+        offline(server)
+        told = await load("/b", session)
+        XCTAssertEqual(told, [false])
+        XCTAssertEqual(loader.value, Figure(n: 1))
+        let at = try XCTUnwrap(saved.read("/a")?.at)
+        XCTAssertEqual(loader.status, .behind(unreachable, savedAt: at))
+        XCTAssertEqual(loader.missedNote, missedNote)
+        // The choice goes back, which asks for the page that's shown. That settles, and what was missed is still said.
+        told = await load("/a", session)
+        XCTAssertEqual(told, [true])
+        XCTAssertEqual(loader.missedNote, missedNote)
+        XCTAssertEqual(loader.status, .behind(unreachable, savedAt: at))
+        // Until a load succeeds.
+        server.answer = { _ in (200, figure(1)) }
+        told = await load("/a", session)
+        XCTAssertNil(loader.missedNote)
+        XCTAssertEqual(loader.status, .fine)
+    }
+
+    func testWhatWasMissedIsForgottenWhenAnotherPageIsAskedFor() async {
+        let (server, session, saved) = signedIn()
         await loader.load("/a", session)
+        saved.write("/c", figure(3))
         offline(server)
         await loader.load("/b", session)
-        XCTAssertEqual(loader.value, Figure(n: 1))
-        XCTAssertNil(loader.savedAt)
-        XCTAssertEqual(loader.status, .behind(unreachable, savedAt: nil))
+        let told = await load("/c", session)
+        XCTAssertEqual(told, [true])
+        XCTAssertEqual(loader.value, Figure(n: 3))
+        XCTAssertNil(loader.missedNote)
+    }
+
+    /// A server that answers with an error has its say, and nothing goes back.
+    func testOtherFailuresDoNotGoBack() async {
+        let (server, session, _) = signedIn()
+        await loader.load("/a", session)
+        server.answer = { _ in reply(500, ["error": "Broken."]) }
+        let told = await load("/b", session)
+        XCTAssertEqual(told, [])
+        XCTAssertNil(loader.missedNote)
+        XCTAssertEqual(loader.error, "Broken.")
+    }
+
+    func testNothingToGoBackTo() async {
+        let (server, session, _) = signedIn()
+        offline(server)
+        let told = await load("/a", session)
+        XCTAssertEqual(told, [])
+        XCTAssertNil(loader.missedNote)
+    }
+
+    func testSavedPageOpensAtOnceAndOffline() async {
+        let (server, session, saved) = signedIn()
+        saved.write("/a", figure(7))
+        offline(server)
+        let told = await load("/a", session)
+        XCTAssertEqual(told, [true])
+        XCTAssertEqual(loader.value, Figure(n: 7))
+        XCTAssertNil(loader.missedNote)
+    }
+
+    /// The same page loads again, and a newer copy has arrived on the phone since. It and its time are what's shown.
+    func testNewerCopyOfTheShownPage() async throws {
+        let (server, session, saved) = signedIn()
+        await loader.load("/a", session)
+        saved.write("/a", figure(5))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: saved.folder.appendingPathComponent("_a.json").path)
+        offline(server)
+        await loader.load("/a", session)
+        XCTAssertEqual(loader.value, Figure(n: 5))
+        XCTAssertEqual(loader.savedAt, try XCTUnwrap(saved.read("/a")?.at))
+    }
+
+    /// A slow answer for a page that's no longer the one asked for changes nothing on screen.
+    func testAnOlderRequestDoesNotReplaceANewerOne() async {
+        let (server, session, _) = signedIn()
+        let loader = loader
+        server.answer = { request in
+            if request.url!.path == "/api/a" { await loader.load("/b", session) }
+            return (200, figure(request.url!.path == "/api/a" ? 1 : 2))
+        }
+        let told = await load("/a", session)
+        XCTAssertEqual(told, [])
+        XCTAssertEqual(loader.value, Figure(n: 2))
     }
 
     func testUnreadableSavedCopyIsIgnored() async {

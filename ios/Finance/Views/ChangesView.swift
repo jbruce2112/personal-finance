@@ -28,6 +28,8 @@ struct PartRow: View {
 
 struct ChangesView: View {
     @State private var paging = ChangesPaging()
+    /// The last choice that could be shown.
+    @State private var shownPaging = ChangesPaging()
 
     var body: some View {
         Loaded<Changes, _>(path: paging.path) { c in
@@ -69,6 +71,8 @@ struct ChangesView: View {
             } else {
                 Section { Text("There are no balances yet.").foregroundStyle(.secondary) }
             }
+        } onSettled: { [paging] ok in
+            if ok { shownPaging = paging } else { self.paging = shownPaging }
         }
         .navigationTitle("Why it changed")
         .navigationBarTitleDisplayMode(.inline)
