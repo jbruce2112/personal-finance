@@ -55,10 +55,7 @@ struct OverviewView: View {
             if ok { shownRange = range } else if let shownRange { self.range = shownRange }
         }
         .navigationTitle("Overview")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { HideAmountsButton() }
-            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
-        }
+        .tabButtons()
         .navigationDestination(for: Account.self) { AccountView(account: $0) }
     }
 }

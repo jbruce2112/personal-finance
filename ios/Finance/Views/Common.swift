@@ -92,4 +92,12 @@ private struct LockView: View {
 
 extension View {
     func hideAmountsButton() -> some View { toolbar { ToolbarItem(placement: .topBarTrailing) { HideAmountsButton() } } }
+
+    /// The buttons at the top of every tab. A page that always shows its amounts gets the gear alone.
+    func tabButtons(hidesAmounts: Bool = true) -> some View {
+        toolbar {
+            if hidesAmounts { ToolbarItem(placement: .topBarTrailing) { HideAmountsButton() } }
+            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
+        }
+    }
 }

@@ -22,7 +22,7 @@ struct FinanceApp: App {
     }
 }
 
-/// The phone fits five tabs. Settings opens from Overview, which leaves one free.
+/// The phone fits five tabs. Settings opens from a gear at the top of each, which leaves one free.
 struct MainView: View {
     var body: some View {
         TabView {
