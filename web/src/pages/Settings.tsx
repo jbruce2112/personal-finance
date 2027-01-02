@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, type Color, COLORS, day, dropKept, showColor, useApi } from '../lib';
 import { Card, Field, Form, LoadError, Notice } from '../ui';
 
@@ -7,8 +7,8 @@ declare const __VERSION__: string;
 
 export function SettingsPage() {
   const { data, error, reload } = useApi('/settings');
-  if (error) return <LoadError error={error} retry={reload} />;
-  return data && <Inner s={data} reload={reload} />;
+  if (error && !data) return <LoadError error={error} retry={reload} />;
+  return data && <>{error && <LoadError error={error} retry={reload} />}<Inner s={data} reload={reload} /></>;
 }
 function Inner({ s, reload }: any) {
   const [born, setBorn] = useState(s.birthYear ? String(s.birthYear) : ''), [saved, setSaved] = useState(false), [err, setErr] = useState('');
@@ -30,9 +30,15 @@ function Inner({ s, reload }: any) {
 
 function Colors({ now }: { now: Color }) {
   const [color, setColor] = useState(now), [err, setErr] = useState('');
-  const pick = async (c: Color) => {
+  // One at a time, so the answers come in the order of the picks.
+  const saved = useRef(now), queue = useRef<Promise<unknown>>(Promise.resolve()), picks = useRef(0);
+  const pick = (c: Color) => {
+    const mine = ++picks.current;
     setErr(''); setColor(c); showColor(c);
-    try { await api('/settings', 'PUT', { color: c }); } catch (e) { setColor(color); showColor(color); setErr((e as Error).message); }
+    queue.current = queue.current.then(() => api('/settings', 'PUT', { color: c })).then(() => { saved.current = c; }, (e) => {
+      // A later pick decides what's shown.
+      if (mine === picks.current) { setColor(saved.current); showColor(saved.current); setErr((e as Error).message); }
+    });
   };
   return (
     <Card title="Color">

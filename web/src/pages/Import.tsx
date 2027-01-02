@@ -12,7 +12,10 @@ const LABEL: Record<string, string> = { transactions: 'Transactions', positions:
 export function ImportPage() {
   const [queue, setQueue] = useState<File[]>([]), [p, setP] = useState<any>(null), [o, setO] = useState<any>({}), [err, setErr] = useState(''), [failed, setFailed] = useState<string[]>([]), [busy, setBusy] = useState(false), [done, setDone] = useState<string[]>([]), [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null), history = useApi('/imports'), accounts = useApi('/overview?range=1m');
+  /** Changes are numbered, and only the newest one's answer counts. `shown` holds the choices of the preview on screen, which are what gets imported. */
+  const asked = useRef(0), shown = useRef<any>({}), saving = useRef(false);
   const next = async (files: File[]): Promise<void> => {
+    asked.current++; shown.current = {};
     setQueue(files.slice(1)); setP(null); setO({}); setErr('');
     if (!files.length) { setBusy(false); return; }
     setBusy(true);
@@ -22,17 +25,26 @@ export function ImportPage() {
   };
   const start = (l: FileList | null) => { if (l?.length) { setDone([]); setFailed([]); next([...l]); } };
   const change = async (patch: any) => {
-    const n = { ...o, ...patch };
+    if (saving.current) return;
+    const n = { ...o, ...patch }, mine = ++asked.current;
     setO(n); setBusy(true);
-    try { setP(await api(`/imports/${p.id}/preview`, 'POST', n)); setErr(''); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try {
+      const preview = await api(`/imports/${p.id}/preview`, 'POST', n);
+      if (mine !== asked.current) return;
+      shown.current = n; setP(preview); setErr('');
+    } catch (e) {
+      if (mine !== asked.current) return;
+      setO(shown.current); setErr((e as Error).message);
+    }
+    setBusy(false);
   };
   const commit = async () => {
-    setBusy(true);
+    saving.current = true; asked.current++; setBusy(true);
     try {
-      const r = await api(`/imports/${p.id}/commit`, 'POST', o);
+      const r = await api(`/imports/${p.id}/commit`, 'POST', shown.current);
       setDone([...done, `${p.filename}: ${describe(r)}`]); setErr(''); history.reload(); accounts.reload();
       await next(queue);
-    } catch (e) { setErr((e as Error).message); setBusy(false); }
+    } catch (e) { setErr((e as Error).message); setBusy(false); } finally { saving.current = false; }
   };
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); start(e.dataTransfer.files); };
   return (
@@ -78,7 +90,7 @@ function Review({ p, o, busy, left, accounts, change, commit, cancel }: any) {
         {errors.length > 0 && <Notice tone="bad"><b>{plural(errors.length, 'row')} couldn’t be read and won’t be imported</b><ul>{errors.slice(0, 8).map((i: any, k: number) => <li key={k}>Row {i.row}: {i.reason}. <code>{i.text}</code></li>)}{errors.length > 8 && <li>and {errors.length - 8} more</li>}</ul></Notice>}
         {warnings.map((w) => <Notice key={w} tone="warn">{w}</Notice>)}
         {p.accounts.length > 0 && <><h3>Where it goes</h3><div className="targets">{p.accounts.map((a: any) => <Target key={a.hint} a={a} accounts={accounts} busy={busy} set={(v: any) => change({ accounts: { ...o.accounts, [a.hint]: v } })} sign={(v: string) => sign(a.hint, v)} />)}</div></>}
-        {one ? <p className="muted">How the file was read: {contents(one)}.</p> : <details open={openSections || undefined}><summary>How the file was read</summary>{p.sections.map((s: any) => <Section key={s.index} s={s} many={p.sections.length > 1} set={(v: any) => change({ sections: { ...o.sections, [s.index]: { ...o.sections?.[s.index], ...v } } })} />)}</details>}
+        {one ? <p className="muted">How the file was read: {contents(one)}.</p> : <details open={openSections || undefined}><summary>How the file was read</summary>{p.sections.map((s: any) => <Section key={s.index} s={s} picked={o.sections?.[s.index]} many={p.sections.length > 1} set={(v: any) => change({ sections: { ...o.sections, [s.index]: { ...o.sections?.[s.index], ...v } } })} />)}</details>}
       </Card>
       {cur && <Card>
         <div className="seg" role="group" aria-label="Rows to show">{tabs.map(([k, l, r]) => <button key={k} aria-pressed={k === cur[0]} onClick={() => { setTab(k); setShow(100); }}>{l} ({r.length.toLocaleString()})</button>)}</div>
@@ -121,7 +133,7 @@ function Target({ a, accounts, busy, set, sign }: any) {
     {a.signReason && v !== 'skip' && <small className="muted">{a.signReason}</small>}{v === 'new' && isDebt(kind) && c.balances > 0 && <small className="muted">Balances are treated as money you owe.</small>}</div>;
 }
 
-function Section({ s, many, set }: any) {
+function Section({ s, picked, many, set }: any) {
   const labels = FIELD_LABELS[s.kind], cols: string[] = s.headers;
   return <div className="section"><div className="row">{many && <label className="check"><input type="checkbox" checked={!s.skipped} onChange={(e) => set({ skip: !e.target.checked })} /> <b>{s.name}</b></label>}
     {!s.skipped && s.editable && <label>Contains <select value={s.kind} onChange={(e) => set({ kind: e.target.value, mapping: undefined })}>{Object.entries(LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
@@ -129,6 +141,6 @@ function Section({ s, many, set }: any) {
     {!s.skipped && s.positionsDate && <label>As of <input type="date" max={todayIso()} value={s.positionsDate} onChange={(e) => e.target.value && set({ positionsDate: e.target.value })} /></label>}</div>
     {!s.skipped && !s.editable && <p className="muted">{contents(s)}.</p>}
     {!s.skipped && s.remembered && <p className="muted">Using the column choices you made last time.</p>}
-    {!s.skipped && s.editable && <><div className="map">{Object.entries(labels).map(([f, l]) => <label key={f}><span>{l}</span><select value={s.mapping[f] ?? ''} onChange={(e) => { const m = { ...s.mapping }; if (e.target.value === '') delete m[f]; else m[f] = +e.target.value; set({ kind: s.kind, mapping: m }); }}><option value="">None</option>{cols.map((c, i) => <option key={i} value={i}>{c}</option>)}</select></label>)}</div>
+    {!s.skipped && s.editable && <><div className="map">{Object.entries(labels).map(([f, l]) => <label key={f}><span>{l}</span><select value={s.mapping[f] ?? ''} onChange={(e) => { if (picked?.kind && picked.kind !== s.kind) return; const m = { ...(picked?.mapping ?? s.mapping) }; if (e.target.value === '') delete m[f]; else m[f] = +e.target.value; set({ kind: s.kind, mapping: m }); }}><option value="">None</option>{cols.map((c, i) => <option key={i} value={i}>{c}</option>)}</select></label>)}</div>
       <div className="scroll"><table className="sample"><thead><tr>{cols.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{s.sample.map((r: string[], i: number) => <tr key={i}>{cols.map((_, j) => <td key={j}>{r[j]}</td>)}</tr>)}</tbody></table></div></>}</div>;
 }

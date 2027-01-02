@@ -40,8 +40,12 @@ export function CheckinPage() {
             if (c === null) throw new Error(`Enter the balance of ${a.name} as a number.`);
             return { id: a.id, cents: isDebt(a.kind) ? -c : c };
           });
-          setDone(await api('/checkin', 'POST', { balances, same: filled.filter((a: any) => a.hasPositions).map((a: any) => a.id) }));
-          setTyped({}); setSame({}); reload(); scrollTo(0, 0);
+          const ids: number[] = filled.filter((a: any) => a.hasPositions).map((a: any) => a.id), sent = { ...typed };
+          setDone(await api('/checkin', 'POST', { balances, same: ids }));
+          // What was typed or ticked while that was on its way isn't saved yet, so it stays.
+          setTyped((now) => Object.fromEntries(Object.entries(now).filter(([id, t]) => !balances.some((b: any) => b.id === +id) || t !== sent[+id])));
+          setSame((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !ids.includes(+id))));
+          reload(); scrollTo(0, 0);
         }}>
           {due.length > 0 ? <Card title="Needs an update"><p className="muted">Enter what each account holds today. For debts, enter what you owe.</p>{groups(due)}</Card>
             : !done && <Notice tone="good">Everything is up to date. You can still change a balance below.</Notice>}

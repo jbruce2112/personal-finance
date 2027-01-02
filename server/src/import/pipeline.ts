@@ -3,7 +3,7 @@ import { pruneFollow } from '../follow.js';
 import { isDebt, isInvestment, KINDS, prunePlans, securityKey, type Db, type Kind } from '../db.js';
 import { readGrid, splitTables } from './grid.js';
 import { parseFile } from './parse.js';
-import { ImportError, type Section, type SectionOptions, type SectionResult, type SignMode, type Txn } from './types.js';
+import { ImportError, type ParsedFile, type Section, type SectionOptions, type SectionResult, type SignMode, type Txn } from './types.js';
 import { normText } from './values.js';
 
 export type Target = { accountId: number } | { create: { name: string; kind: Kind } } | { skip: true };
@@ -138,10 +138,26 @@ function similar(a: string, b: string): boolean {
   return tb.some((w) => ta.has(w));
 }
 
+/** The file of the import being reviewed, so ticking a row doesn't read it all again. One per database, for ten minutes. */
+const parsed = new WeakMap<Db, { of: string; file: ParsedFile; timer: NodeJS.Timeout }>();
+export function forgetParsed(db: Db) {
+  clearTimeout(parsed.get(db)?.timer);
+  parsed.delete(db);
+}
+async function readFile(db: Db, id: number, imp: { filename: string; sha256: string; raw: Buffer }): Promise<ParsedFile> {
+  // A deleted import's number can be given out again, so the file is part of the name.
+  const of = JSON.stringify([id, imp.sha256, imp.filename]), had = parsed.get(db);
+  if (had?.of === of) return had.file;
+  const file = await parseFile(imp.raw, imp.filename);
+  forgetParsed(db);
+  parsed.set(db, { of, file, timer: setTimeout(() => parsed.delete(db), 600_000).unref() });
+  return file;
+}
+
 export async function buildPreview(db: Db, id: number, opts: ImportOptions = {}): Promise<Preview> {
   const imp = db.prepare("SELECT filename, sha256, raw FROM imports WHERE id = ? AND status = 'pending'").get(id) as { filename: string; sha256: string; raw: Buffer } | undefined;
   if (!imp) throw new ImportError('This import has already finished or was discarded. Upload the file again.');
-  const file = await parseFile(imp.raw, imp.filename);
+  const file = await readFile(db, id, imp);
   const previously = (db.prepare("SELECT committed_at c FROM imports WHERE sha256 = ? AND status = 'done' ORDER BY id DESC").get(imp.sha256) as { c: string } | undefined)?.c ?? null;
   const warnings: string[] = [];
 
@@ -153,8 +169,9 @@ export async function buildPreview(db: Db, id: number, opts: ImportOptions = {})
     if (s.type === 'statement') {
       results.push({
         name: s.name, signature: '', kind: s.positions.length ? 'positions' : 'transactions', editable: false, headers: [], sample: [], mapping: {},
-        dateOrder: null, positionsDate: o.positionsDate ?? s.positionsDate, transactions: s.transactions, positions: s.positions, balances: s.balances,
-        issues: s.issues, warnings: s.warnings, kinds: { [s.hint]: s.suggestedKind }, signKnown: true, skipped: !!o.skip, remembered: false,
+        dateOrder: null, positionsDate: o.positionsDate ?? s.positionsDate, transactions: s.transactions, positions: s.positions,
+        // Added to further down, and the file is used again.
+        balances: [...s.balances], issues: s.issues, warnings: [...s.warnings], kinds: { [s.hint]: s.suggestedKind }, signKnown: true, skipped: !!o.skip, remembered: false,
       });
       return;
     }
@@ -430,6 +447,7 @@ export async function commitImport(db: Db, id: number, opts: ImportOptions): Pro
     const summary = { transactions: txns.length, positions: pos.length, balances: bals.length };
     // The raw file is only needed until the import is done.
     db.prepare("UPDATE imports SET raw = NULL, summary = ?, committed_at = datetime('now') WHERE id = ?").run(JSON.stringify(summary), id);
+    forgetParsed(db);
     return summary;
   })();
 }

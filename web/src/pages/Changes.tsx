@@ -34,7 +34,7 @@ export function WhyList({ period, full }: { period: Period; full?: boolean }) {
 export function ChangesPage() {
   const [by, setBy] = useState<'month' | 'year'>('month'), [before, setBefore] = useState<string[]>([]), [picked, setPicked] = useState('');
   const { data, error, reload } = useApi<{ by: string; periods: Period[]; earlier: boolean }>(`/changes?by=${by}${before.length ? `&before=${before.at(-1)}` : ''}`);
-  if (error) return <LoadError error={error} retry={reload} />;
+  if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   const { periods } = data, cur = periods.find((p) => p.id === picked) ?? periods.findLast((p) => p.parts.length) ?? periods.at(-1), go = (b: string[]) => { setBefore(b); setPicked(''); };
   // An account's first balance isn't a change, and it would dwarf everything else.
@@ -46,6 +46,7 @@ export function ChangesPage() {
     <>
       <p><a href="#/">← Overview</a></p>
       <h1 className="page">Why your net worth changed</h1>
+      {error && <LoadError error={error} retry={reload} />}
       {!cur ? <Card><p>There are no balances yet. <a href="#/">Add an account on the overview</a>.</p></Card> : <>
         <Card>
           <div className="seg" role="group" aria-label="Group by">{([['month', 'By month'], ['year', 'By year']] as const).map(([v, l]) => <button key={v} aria-pressed={by === v} onClick={() => { setBy(v); go([]); }}>{l}</button>)}</div>

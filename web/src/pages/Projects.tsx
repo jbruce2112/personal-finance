@@ -17,14 +17,15 @@ export function pastedLines(text: string): Line[] {
 }
 
 export function ProjectsPage() {
-  const { data, error, reload } = useApi('/projects'), [open, setOpen] = useState<{ project?: any } | null>(null);
-  if (error) return <LoadError error={error} retry={reload} />;
+  const { data, error, reload } = useApi('/projects', true), [open, setOpen] = useState<{ project?: any } | null>(null);
+  if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   // Broken-down projects first, and finished ones last.
   const rank = (p: any) => (p.done ? 2 : p.items.length ? 0 : 1), sorted = [...data.projects].sort((a, b) => rank(a) - rank(b));
   const add = <button className="primary" onClick={() => setOpen({})}>Add project</button>;
   return (
     <>
+      {error && <LoadError error={error} retry={reload} />}
       {data.projects.length ? <Card title="Projects" action={add}><p className="muted">What each project costs, line by line. To plan for one, choose it as an event or savings target in the <a href="#/cash">cash plan</a>. It uses the total from here.</p></Card>
         : <Card className="empty"><h1>Break a project into its costs</h1><p className="muted">List what goes into a project, such as a new deck. Its total can then be a savings target or a cost in your cash plan.</p><div className="row">{add}</div></Card>}
       {sorted.map((p: any) => <Project key={p.id} p={p} edit={() => setOpen({ project: p })} />)}

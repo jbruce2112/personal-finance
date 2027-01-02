@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProjectionChart, SplitBar } from '../charts';
 import { Dollars, Num, Percent } from '../inputs';
-import { api, day, dropKept, money, pct, useApi, useKept } from '../lib';
+import { api, day, money, pct, useApi, useKept } from '../lib';
 import { Card, Confirm, Field, Fold, Form, LoadError, Notice } from '../ui';
 
 type Msg = { tone: 'good' | 'bad'; text: string } | null;
 const short = (x: number) => pct(x, (+(x * 100).toFixed(4)) % 1 ? 2 : 0);
 
 export function RetirementPage() {
-  const { data, error, reload } = useApi('/retirement'), [msg, setMsg] = useState<Msg>(null);
-  if (error) return <LoadError error={error} retry={reload} />;
+  const { data, error, reload, set } = useApi('/retirement', true), [msg, setMsg] = useState<Msg>(null);
+  if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   if (data.birthYear === null) return <Birth done={reload} />;
   const load = async (f: File) => {
@@ -22,7 +22,7 @@ export function RetirementPage() {
       setMsg({ tone: 'good', text: 'Retirement figures loaded.' });
     } catch (e) { setMsg({ tone: 'bad', text: (e as Error).message }); }
   };
-  return <>{msg && <Notice tone={msg.tone}>{msg.text}</Notice>}<Calculator data={data} load={load} reload={reload} /></>;
+  return <>{error && <LoadError error={error} retry={reload} />}{msg && <Notice tone={msg.tone}>{msg.text}</Notice>}<Calculator data={data} load={load} reload={reload} set={set} /></>;
 }
 
 function Birth({ done }: { done: () => void }) {
@@ -40,21 +40,38 @@ function Lines({ items, set, add, max }: { items: any[]; set: (l: any[]) => void
 }
 const named = (l: any[]) => l.filter((x) => x.cents).map((x) => x.name || 'Unnamed').join(', ');
 
-function Calculator({ data, load, reload }: any) {
+function Calculator({ data, load, reload, set }: any) {
   const savedKey = JSON.stringify(data.input), [kept, setKept] = useKept<{ from: string; input: any } | null>('retirement', null);
   // Typed over figures that have since been saved elsewhere, it would undo them.
   const draft = kept?.from === savedKey ? kept.input : data.input, dirty = JSON.stringify(draft) !== savedKey;
   const setDraft = (input: any) => setKept(JSON.stringify(input) === savedKey ? null : { from: savedKey, input });
   useEffect(() => { if (kept && kept.from !== savedKey) setKept(null); }, [kept, savedKey, setKept]);
-  const [live, setLive] = useState<any>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
+  const [live, setLive] = useState<any>(null), [err, setErr] = useState(''), [tried, setTried] = useState<{ of: string; text: string; status: number } | null>(null), [again, setAgain] = useState(0), [busy, setBusy] = useState(false), file = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(data.started ? '' : 'spend'), fold = (id: string) => ({ open: open === id, onToggle: () => setOpen(open === id ? '' : id) });
+  const draftKey = JSON.stringify(draft);
   useEffect(() => {
-    if (!dirty) { setLive(null); setErr(''); return; }
-    let on = true;
-    const t = setTimeout(() => api('/retirement/try', 'POST', { input: draft }).then((r) => { if (on) { setLive(r); setErr(''); } }, (e) => on && setErr(e.message)), 200);
-    return () => { on = false; clearTimeout(t); };
-  }, [draft, dirty]);
-  const save = async () => { setBusy(true); setErr(''); try { await api('/retirement', 'PUT', { input: draft }); dropKept('retirement'); reload(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+    if (!dirty) { setLive(null); setErr(''); setTried(null); return; }
+    let on = true, retry: ReturnType<typeof setTimeout> | undefined;
+    const t = setTimeout(() => api('/retirement/try', 'POST', { input: draft }).then((r) => { if (on) { setLive(r); setErr(''); setTried(null); } }, (e) => {
+      if (!on) return;
+      setTried({ of: draftKey, text: e.message, status: e.status });
+      if (e.status === 0) retry = setTimeout(() => setAgain((n) => n + 1), 4000);
+    }), 200);
+    return () => { on = false; clearTimeout(t); clearTimeout(retry); };
+  }, [draftKey, dirty, again]);
+  // Only a refusal of what's on the page now stands in the way of saving it. The server checks again anyway.
+  const problem = tried?.of === draftKey ? tried : null, refused = !!problem && problem.status >= 400 && problem.status < 500;
+  const save = async () => {
+    const sent = draft;
+    setBusy(true); setErr('');
+    try {
+      await api('/retirement', 'PUT', { input: sent });
+      const fresh = await api('/retirement');
+      // What was changed while that was on its way isn't saved yet, so it stays on top of what is.
+      setKept((now) => { const typed = now?.input ?? data.input; return JSON.stringify(typed) === JSON.stringify(sent) ? null : { from: JSON.stringify(fresh.input), input: typed }; });
+      set(fresh);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
 
   const r = (live ?? data).result, n = r.need, p = r.pay, d = draft, up = (x: object) => setDraft({ ...d, ...x });
   const rate = (k: string, label: string, min: number, max: number) => <label><span>{label} (%)</span><Percent label={label} min={min} max={max} value={d[k]} onChange={(v: number) => up({ [k]: v })} /></label>;
@@ -105,8 +122,8 @@ function Calculator({ data, load, reload }: any) {
 
       <Card title="Your figures"><div className="row"><a className="button" href="/api/retirement/export" download>Save to a file</a><button disabled={dirty} onClick={() => file.current?.click()}>Load a retirement file</button><input ref={file} type="file" hidden accept=".json,application/json" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} /></div></Card>
 
-      {err && <Notice tone="bad">{err}</Notice>}
-      {dirty && <div className="commit"><span className="muted">You have changes that aren’t saved yet.</span><button disabled={busy} onClick={() => setDraft(data.input)}>Discard</button><button className="primary" disabled={busy || !!err} onClick={save}>Save</button></div>}
+      {(err || problem) && <Notice tone="bad">{err || problem!.text}</Notice>}
+      {dirty && <div className="commit"><span className="muted">You have changes that aren’t saved yet.</span><button disabled={busy} onClick={() => setDraft(data.input)}>Discard</button><button className="primary" disabled={busy || refused} onClick={save}>Save</button></div>}
     </>
   );
 }

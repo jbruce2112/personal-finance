@@ -1,32 +1,62 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export class ApiError extends Error { constructor(public status: number, m: string) { super(m); } }
+/** The last answer to some pages, so going back to one shows its figures while they're fetched again. In memory only. */
+const answers = new Map<string, unknown>();
+let round = 0;
+/** Anything saved can change any of them, and a new account can take a deleted one's address. */
+const forget = () => { round++; answers.clear(); };
+
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const form = body instanceof FormData;
+  // These only work something out.
+  const saves = method !== 'GET' && !/\/(try|preview)$/.test(path);
+  if (saves) forget();
   let r: Response;
   try {
     r = await fetch(`/api${path}`, { method, body: form ? body : body === undefined ? undefined : JSON.stringify(body), headers: form || body === undefined ? {} : { 'content-type': 'application/json' } });
   } catch { throw new ApiError(0, 'Can’t reach the server.'); }
+  finally { if (saves) forget(); }
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && path !== '/login') window.dispatchEvent(new Event('signed-out'));
+  if (r.status === 401 && path !== '/login') { forget(); window.dispatchEvent(new Event('signed-out')); }
   if (!r.ok) throw new ApiError(r.status, data.error ?? `The server answered ${r.status}.`);
   return data;
 }
-export function useApi<T = any>(path: string | null) {
-  const [data, setData] = useState<T | null>(null), [error, setError] = useState<string | null>(null), [n, setN] = useState(0);
+/**
+ * `keep` shows the last answer to this path at once, then fetches it again.
+ * `data` can still be the last path's while a new one is on its way, and `of` says which path it answers. `error` is only ever this path's.
+ */
+export function useApi<T = any>(path: string | null, keep = false) {
+  const last = (p: string | null) => (keep && p && answers.has(p) ? { of: p, data: answers.get(p) as T } : null);
+  const [got, setGot] = useState<{ of: string | null; data: T | null }>(() => last(path) ?? { of: null, data: null }), [failed, setFailed] = useState<{ of: string; text: string } | null>(null), [n, setN] = useState(0);
+  // Coming back to a path later, what went wrong there before is old news.
+  useEffect(() => () => setFailed(null), [path]);
   useEffect(() => {
     if (!path) return;
     let live = true;
     let again: ReturnType<typeof setTimeout> | undefined;
-    api<T>(path).then((d) => { if (live) { setData(d); setError(null); } }, (e) => {
+    const old = last(path), asked = round;
+    if (old) setGot(old);
+    api<T>(path).then((d) => {
       if (!live) return;
-      setError(e.message);
+      if (keep && asked === round) answers.set(path, d);
+      setGot({ of: path, data: d }); setFailed(null);
+    }, (e) => {
+      if (!live) return;
+      // It's gone, so its figures go too.
+      if (e.status === 404) { answers.delete(path); setGot({ of: path, data: null }); }
+      setFailed({ of: path, text: e.message });
       // The server is out of reach, so keep trying: the page comes back by itself.
       if (e.status === 0) again = setTimeout(() => setN((x) => x + 1), 4000);
     });
     return () => { live = false; clearTimeout(again); };
   }, [path, n]);
-  return { data, error, reload: useCallback(() => setN((x) => x + 1), []) };
+  return {
+    data: got.data, of: got.of, error: failed && failed.of === path ? failed.text : null,
+    reload: useCallback(() => setN((x) => x + 1), []),
+    /** For an answer the page fetched itself. */
+    set: useCallback((data: T) => setGot({ of: path, data }), [path]),
+  };
 }
 
 /** What was typed but not saved yet, by page. It lives as long as the tab, and is never written to the browser's storage. */
@@ -34,7 +64,12 @@ const kept = new Map<string, unknown>();
 /** Like useState, but a value other than `blank` is still there after a visit to another page. */
 export function useKept<T>(key: string, blank: T) {
   const [v, setV] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : blank)), empty = JSON.stringify(blank);
-  return [v, useCallback((x: T) => { if (JSON.stringify(x) === empty) kept.delete(key); else kept.set(key, x); setV(x); }, [key, empty])] as const;
+  return [v, useCallback((x: T | ((now: T) => T)) => {
+    // A function gets what's there now, which a save that took a while can't know otherwise.
+    const next = typeof x === 'function' ? (x as (now: T) => T)(kept.has(key) ? (kept.get(key) as T) : (JSON.parse(empty) as T)) : x;
+    if (JSON.stringify(next) === empty) kept.delete(key); else kept.set(key, next);
+    setV(next);
+  }, [key, empty])] as const;
 }
 /** Forgets it once it's saved, without changing what the page shows. */
 export const dropKept = (key?: string) => (key ? kept.delete(key) : kept.clear());

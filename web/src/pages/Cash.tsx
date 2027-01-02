@@ -13,9 +13,14 @@ const percent = (x: number) => String(Math.round(x * 1e8) / 1e6);
 type Open = { is: 'real' } | { is: 'event'; event?: any; fill?: any } | { is: 'loan' } | { is: 'project'; project?: any } | { is: 'settings' } | { is: 'price'; symbol: string } | null;
 
 export function CashPage() {
-  const [drop, setDrop] = useState(0), { data, error, reload } = useApi('/cash'), what = useApi(drop ? `/cash?drop=${drop}` : null);
+  const [drop, setDrop] = useState(0), { data, error, reload } = useApi('/cash', true), what = useApi(drop ? `/cash?drop=${drop}` : null);
+  // An answer counts only under the choice it was worked out for. When one can't be had, the buttons go back to the last that could.
+  const mine = drop > 0 && what.of === `/cash?drop=${drop}` ? what.data : null, good = useRef(0), [whatError, setWhatError] = useState<string | null>(null);
+  useEffect(() => { if (!drop || mine) good.current = drop; if (mine && !what.error) setWhatError(null); }, [drop, mine, what.error]);
+  useEffect(() => { if (what.error) { setWhatError(what.error); if (!mine) setDrop(good.current); } }, [what.error]);
+  const choose = (d: number) => { setWhatError(null); setDrop(d); };
   const [msg, setMsg] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null), [file, setFile] = useState<any>(null);
-  if (error) return <LoadError error={error} retry={reload} />;
+  if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   const refresh = () => { reload(); what.reload(); };
   const put = async (cashPlan: any, replace: boolean) => { const r = await api('/cash/import', 'POST', { cashPlan, replace }); setFile(null); refresh(); setMsg({ tone: 'good', text: `Cash plan loaded, with ${r.events} events.` }); };
@@ -30,8 +35,9 @@ export function CashPage() {
   const started = data.settings.start;
   return (
     <>
+      {error && <LoadError error={error} retry={reload} />}
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      {started ? <Plan data={data} what={drop ? what.data : null} whatError={drop ? what.error : null} drop={drop} setDrop={setDrop} reload={refresh} load={load} /> : <Start load={load} done={refresh} />}
+      {started ? <Plan data={data} what={mine} whatError={whatError} drop={drop} setDrop={choose} reload={refresh} load={load} /> : <Start load={load} done={refresh} />}
       {file && <Dialog title="Replace your cash plan?" onClose={() => setFile(null)}><Form submit="Replace it" onSubmit={() => put(file, true)}><p>The file’s {file.events?.length ?? 0} events, loan, projects and real balances take the place of everything on this page. To keep what you have now, save it to a file first.</p></Form></Dialog>}
     </>
   );

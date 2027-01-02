@@ -18,7 +18,7 @@ import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js
 import { body, HttpError } from './http.js';
 import { loanRoutes, outlook } from './loans.js';
 import { pageRoutes } from './pages.js';
-import { buildPreview, commitImport, undoImport, type ImportOptions } from './import/pipeline.js';
+import { buildPreview, commitImport, forgetParsed, undoImport, type ImportOptions } from './import/pipeline.js';
 import { ImportError } from './import/types.js';
 import { isoDate, today } from './import/values.js';
 import { planRoutes } from './plans.js';
@@ -243,16 +243,21 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
       transactionCount: (db.prepare('SELECT count(*) n FROM transactions WHERE account_id = ?').get(a.id) as { n: number }).n,
     };
   });
+  /** On a day with a list of holdings the list is what counts, so a balance would be saved and never used. */
+  const noHoldings = (account: number, d: string) => {
+    if (db.prepare('SELECT 1 FROM position_sets WHERE account_id = ? AND date = ?').get(account, d)) throw new HttpError(400, 'The holdings from that day already set this account’s value. Edit the holdings instead.');
+    return d;
+  };
   app.post('/api/accounts/:id/balances', body({ cents, date }, ['cents']), async (req) => {
     const a = need((req.params as any).id), b = req.body as any;
-    db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(a.id, notFuture(b.date ?? today()), b.cents);
+    db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(a.id, noHoldings(a.id, notFuture(b.date ?? today())), b.cents);
     return { ok: true };
   });
   /** A corrected balance is the person's own, so undoing the import it came from leaves it. It's entered anew, because the last one entered for a day is the one that counts. */
   app.put('/api/balances/:id', body({ cents, date }, ['cents', 'date']), async (req) => {
     const id = Number((req.params as any).id), b = req.body as any, old = db.prepare('SELECT account_id FROM balances WHERE id = ?').get(id) as { account_id: number } | undefined;
     if (!old) throw new HttpError(404, 'That balance no longer exists.');
-    notFuture(b.date);
+    noHoldings(old.account_id, notFuture(b.date));
     db.transaction(() => {
       db.prepare('DELETE FROM balances WHERE id = ?').run(id);
       db.prepare('INSERT INTO balances (account_id, date, cents) VALUES (?, ?, ?)').run(old.account_id, b.date, b.cents);
@@ -455,7 +460,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     return r;
   });
   app.post('/api/imports/:id/undo', async (req) => { undoImport(db, Number((req.params as any).id)); return { ok: true }; });
-  app.delete('/api/imports/:id', async (req) => { db.prepare("DELETE FROM imports WHERE id = ? AND status = 'pending'").run(Number((req.params as any).id)); return { ok: true }; });
+  app.delete('/api/imports/:id', async (req) => { db.prepare("DELETE FROM imports WHERE id = ? AND status = 'pending'").run(Number((req.params as any).id)); forgetParsed(db); return { ok: true }; });
   app.get('/api/imports', async () => (db.prepare("SELECT id, filename, format, status, summary, committed_at FROM imports WHERE status != 'pending' ORDER BY id DESC LIMIT 100").all() as any[]).map((r) => ({ ...r, summary: JSON.parse(r.summary) })));
 
   // ---- Web app ----
