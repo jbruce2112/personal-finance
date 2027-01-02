@@ -90,6 +90,26 @@ import FoundationNetworking
         XCTAssertEqual([p[0].summary.text, p[0].date], ["2 transactions", "Mar 5, 2026"])
     }
 
+    func testAChangeThatFailsIsTakenBack() async throws {
+        let server = FakeServer(), preview = json()
+        server.answer = { r in
+            if r.url!.path == "/api/imports" { return (200, Data(preview.utf8)) }
+            if sent(r)?["signs"] as? [String: String] == [:] { return (200, Data(preview.utf8)) }
+            throw URLError(.cannotConnectToHost)
+        }
+        let session = phone(server).session, im = session.importer
+        await im.start([ImportFile(name: "a.csv") { Data("x".utf8) }], session)?.value
+        XCTAssertEqual(im.tabs.map(\.title), ["Possible duplicates (1)", "New transactions (1)", "Balances (1)"])
+        await im.change(session) { $0.skip("Card") }
+        XCTAssertNil(im.error)
+        let kept = im.choices
+        await im.change(session) { $0.sign("flipped", for: "Card") }
+        XCTAssertNotNil(im.error)
+        XCTAssertEqual(im.choices, kept)
+        // Reading a long file again takes as long as reading it did the first time.
+        XCTAssertEqual(server.slow, [true, true, true])
+    }
+
     /// Three files: one that can't be read, one that's looked over and saved, and one that's left out.
     func testTakesFilesOneAtATime() async throws {
         let sent = Sent(), preview = json()

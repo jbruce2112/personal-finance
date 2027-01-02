@@ -25,6 +25,8 @@ struct Problem: LocalizedError, Equatable {
     enum Kind { case offline, signedOut, noPassword, other }
     var kind = Kind.other
     let message: String
+    /// The server turned the request down as it was, so sending it again won't help.
+    var refused = false
     var errorDescription: String? { message }
     /// On the sign-in screen, not reaching the server can also mean the device hasn't allowed the app onto the network.
     func signInMessage(on device: Platform) -> String {
@@ -187,7 +189,7 @@ struct Client: Sendable {
         let message = (try? JSONDecoder().decode(ServerError.self, from: data))?.error
         // Something in front of the server answered for it.
         if (502...504).contains(code) { return Problem(kind: .offline, message: message ?? "Your server isn’t answering. Check that it’s on.") }
-        return Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).")
+        return Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).", refused: (400..<500).contains(code))
     }
 
     /// A page of the web app, such as /settings.
@@ -236,6 +238,11 @@ struct Saved: Sendable {
         return (data, at, try? String(contentsOf: file(path, "tag"), encoding: .utf8))
     }
     func write(_ path: String, _ data: Data, tag: String? = nil) {
+        // An overview lists every account there is, closed ones too, so pages of any other are left over.
+        if path.hasPrefix("/overview?"), let overview = try? JSONDecoder().decode(Overview.self, from: data) {
+            let there = Set(overview.accounts.map(\.id))
+            removeAccounts { !there.contains($0) }
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         #if os(iOS) || os(macOS)
         // Left out of backups.
@@ -262,6 +269,13 @@ struct Saved: Sendable {
     func remove(_ path: String) {
         try? FileManager.default.removeItem(at: file(path, "tag"))
         try? FileManager.default.removeItem(at: file(path))
+    }
+    /// Every saved page of the accounts that match.
+    func removeAccounts(where gone: (Int) -> Bool) {
+        let start = file("/accounts/").deletingPathExtension().lastPathComponent
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(start) {
+            if let id = Int(name.dropFirst(start.count).prefix { $0.isNumber }), gone(id) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+        }
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
 

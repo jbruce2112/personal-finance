@@ -8,9 +8,8 @@ struct CashDeskPage: View {
     @Environment(\.undoManager) private var undo
     /// A year, or 0 for all of them.
     @State private var picked: Int?
-    @State private var drop = 0
     /// The plan with the stock price down.
-    @State private var what: CashDesk?
+    @State private var what = CashWhatIf()
     @State private var desk: CashDesk?
     @State private var sheet: Sheet?
     @State private var editing: Editing?
@@ -36,10 +35,11 @@ struct CashDeskPage: View {
     struct Editing: Identifiable { let id = UUID(); var event: CashDesk.Event?; var fill = EventForm.Fill() }
     struct Moved: Equatable { let id: Int; let from, to: String }
     private struct Ask: Hashable { let drop, version: Int }
+    private var drop: Int { what.drop }
 
     var body: some View {
         MacPage<CashDesk, _>(path: "/cash", onLoad: { desk = $0 }) { d in
-            if let error { Banner(symbol: "exclamationmark.triangle.fill") { Text(error) } }
+            if let error = error ?? what.error { Banner(symbol: "exclamationmark.triangle.fill") { Text(error) } }
             if let done { Banner(symbol: "checkmark.circle.fill") { Text(done) } }
             if d.settings.start == nil { StartCard(load: load) } else { plan(d) }
         }
@@ -73,7 +73,7 @@ struct CashDeskPage: View {
     }
 
     @ViewBuilder private func plan(_ d: CashDesk) -> some View {
-        let shown = drop == 0 ? d : what ?? d, y = year(shown)
+        let shown = what.plan ?? d, y = year(shown)
         let buttons = Group {
             if d.follow.fund != nil { Button("Update Balances") { go(.checkin) }.buttonStyle(.borderedProminent) }
             if d.typesBalances, d.realYear(y?.year) != nil { Button("Enter Real Balance…") { sheet = .real } }
@@ -97,9 +97,9 @@ struct CashDeskPage: View {
                 ViewThatFits(in: .horizontal) { years.pickerStyle(.segmented); years.pickerStyle(.menu) }
                 Button("Add \(String(d.lastYear + 1))") { addYear(d) }.help("Copies \(String(d.lastYear))’s events, except projects and loan payments")
             }
-            if let y { YearTop(d: d, y: y, ghost: drop == 0 || what == nil ? nil : d.page.years.first { $0.year == y.year }) { sheet = .real } } else { AllTop(d: shown) }
+            if let y { YearTop(d: d, y: y, ghost: what.plan == nil ? nil : d.page.years.first { $0.year == y.year }) { sheet = .real } } else { AllTop(d: shown) }
             if !d.stocks.isEmpty {
-                let what = Picker(d.whatIfTitle, selection: $drop) { ForEach(CashDesk.drops, id: \.self) { Text(d.dropLabel($0)).tag($0) } }.fixedSize()
+                let what = Picker(d.whatIfTitle, selection: .init(get: { drop }, set: { what.choose($0) })) { ForEach(CashDesk.drops, id: \.self) { Text(d.dropLabel($0)).tag($0) } }.fixedSize()
                 ViewThatFits(in: .horizontal) { what.pickerStyle(.segmented); what.pickerStyle(.menu) }
             }
         }
@@ -157,8 +157,9 @@ struct CashDeskPage: View {
     // MARK: Changes
 
     private func ask() async {
-        guard drop > 0 else { what = nil; return }
-        do { what = try await session.run { [drop] in try await $0.send("GET", CashDesk.path(drop: drop)) } } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        let asked = drop
+        guard asked > 0 else { return }
+        do { what.answered(try await session.run { try await $0.send("GET", CashDesk.path(drop: asked)) }, for: asked) } catch is CancellationError {} catch { if !Task.isCancelled { what.failed(error.localizedDescription, for: asked) } }
     }
     /// True once it worked.
     @discardableResult private func send(_ c: Change) async -> Bool {
@@ -194,7 +195,7 @@ struct CashDeskPage: View {
     }
     private func put(_ f: CashPlanFile, replace: Bool) {
         editing = nil
-        Task { if await send(f.load(replace: replace)) { done = f.done; picked = nil; drop = 0 } }
+        Task { if await send(f.load(replace: replace)) { done = f.done; picked = nil; what.choose(0) } }
     }
 }
 

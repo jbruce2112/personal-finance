@@ -51,11 +51,11 @@ final class ClientTests: XCTestCase {
         let moved = Problem(message: "That address sends you to another one. Enter the final address, as your browser shows it.")
         for code in [301, 302, 308] { let p = await failure(code); XCTAssertEqual(p, moved) }
         var p = await failure(401, ["error": "Sign in again."])
-        XCTAssertEqual(p, Problem(kind: .signedOut, message: "Sign in again."))
+        XCTAssertEqual(p, Problem(kind: .signedOut, message: "Sign in again.", refused: true))
         p = await failure(404, ["error": "No such account."])
-        XCTAssertEqual(p, Problem(message: "No such account."))
+        XCTAssertEqual(p, Problem(message: "No such account.", refused: true))
         p = await failure(404)
-        XCTAssertEqual(p, Problem(message: "The server answered 404."))
+        XCTAssertEqual(p, Problem(message: "The server answered 404.", refused: true))
         for code in [502, 503, 504] {
             p = await failure(code)
             XCTAssertEqual(p, Problem(kind: .offline, message: "Your server isn’t answering. Check that it’s on."))
@@ -131,7 +131,7 @@ final class ClientTests: XCTestCase {
     func testSignInRefused() async {
         let server = FakeServer { signInAnswer($0) }
         let p = await problem { try await client(server).signIn(password: "wrong") }
-        XCTAssertEqual(p, Problem(kind: .signedOut, message: "That password isn’t right."))
+        XCTAssertEqual(p, Problem(kind: .signedOut, message: "That password isn’t right.", refused: true))
     }
 
     func testSignInNeedsSetup() async {

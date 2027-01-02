@@ -186,3 +186,20 @@ extension RetirementPage.Track {
         return (date, [Day.label(Day.iso(date))] + all.reversed().compactMap { l in l.points.first { $0.date == date }.map { "\(l.id) \(Money.whole($0.cents))" } })
     }
 }
+
+/// What the figures being typed on the retirement page come to, and what went wrong working that out.
+struct RetirementTrial {
+    private(set) var look: RetirementLook?
+    private var failure: (input: RetirementInput, problem: Problem)?
+
+    mutating func answered(_ look: RetirementLook) { self.look = look; failure = nil }
+    /// True when it's worth asking again by itself, because the server was out of reach.
+    mutating func failed(_ error: Error, for input: RetirementInput) -> Bool {
+        let problem = error as? Problem ?? Problem(message: error.localizedDescription)
+        failure = (input, problem)
+        return problem.kind == .offline
+    }
+    func message(for input: RetirementInput) -> String? { failure.flatMap { $0.input == input ? $0.problem.message : nil } }
+    /// Only a refusal of the figures on the page stands in the way of saving them. The server checks again anyway.
+    func refuses(_ input: RetirementInput) -> Bool { failure.map { $0.input == input && $0.problem.refused } ?? false }
+}

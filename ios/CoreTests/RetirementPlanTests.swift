@@ -106,3 +106,21 @@ final class RetirementPlanTests: XCTestCase {
         XCTAssertEqual([plans(0), plans(1), plans(3)], [nil, "The Plan page is gone, but your saved plan is still in the database.", "The Plan page is gone, but your 3 saved plans are still in the database."])
     }
 }
+
+final class RetirementTrialTests: XCTestCase {
+    func testOnlyARefusalOfTheseFiguresStopsASave() throws {
+        let a = RetirementInput(age: 65, spend: [], costs: [], payoff: false, owed: nil, saving: 0, growth: 0.07, tax: 0.15, withdrawal: 0.04, inflation: 0.03, pay: .init(goal: 0, salary: 0, bonus: 0, plan: 0, planBonus: 0, hsa: 0, ira: 0, other: 0))
+        var b = a
+        b.age = 66
+        var trial = RetirementTrial()
+        XCTAssertTrue(trial.failed(Problem(kind: .offline, message: "Away."), for: a))
+        XCTAssertEqual(trial.message(for: a), "Away.")
+        XCTAssertFalse(trial.refuses(a))
+        XCTAssertFalse(trial.failed(Problem(message: "Broke."), for: a))
+        XCTAssertFalse(trial.refuses(a))
+        XCTAssertFalse(trial.failed(Problem(message: "No.", refused: true), for: a))
+        XCTAssertTrue(trial.refuses(a))
+        XCTAssertFalse(trial.refuses(b))
+        XCTAssertNil(trial.message(for: b))
+    }
+}

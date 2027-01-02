@@ -6,6 +6,8 @@ extension Session {
     /// Sends a change, and loads every page again once it's saved.
     func save(_ c: Change, slow: Bool = false) async throws {
         _ = try await run { try await $0.data(c.method, c.path, body: c.body, slow: slow) }
+        // A deleted account's saved pages go at once.
+        if c.method == "DELETE", c.path.hasPrefix("/accounts/"), let id = Int(c.path.dropFirst("/accounts/".count)) { saved.removeAccounts { $0 == id } }
         refresh()
     }
 }
@@ -160,7 +162,7 @@ struct HoldingsForm {
         var price = ""
         /// The price it has now, shown faintly in an empty box.
         var now: Double?
-        var isEmpty: Bool { [symbol, name, quantity].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }
+        var isEmpty: Bool { [symbol, name, quantity, price].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }
         fileprivate var label: String { symbol.isEmpty ? name : symbol }
         /// Hidden with the other amounts.
         var priceHint: String { Privacy.shared.isHidden ? "" : now.map { Money.plain($0, digits: 4) } ?? "" }
@@ -190,7 +192,7 @@ struct HoldingsForm {
     var note: String? { restoredFrom.map { "These are your holdings from \(Day.label($0)). A newer balance replaced their value; saving this list values the account from its holdings again." } }
     func request() throws -> Change {
         let list = try rows.filter { !$0.isEmpty }.map { r -> JSONValue in
-            guard let quantity = Money.number(r.quantity) else { throw Problem(message: "Enter a quantity for \(r.label).") }
+            guard let quantity = Money.number(r.quantity) else { throw Problem(message: "Enter a quantity for \(r.label.isEmpty ? "every row" : r.label).") }
             var price = JSONValue.null
             if !r.price.trimmingCharacters(in: .whitespaces).isEmpty {
                 guard let p = Money.number(r.price), p >= 0 else { throw Problem(message: "Enter the price of \(r.label) as a number.") }
