@@ -17,7 +17,7 @@ struct OverviewPage: View {
             if o.backupFailed == true {
                 Banner(symbol: "exclamationmark.triangle.fill") {
                     Text("The last automatic backup didn’t work.")
-                    if let url = session.web("/settings") { Link("See backups in the web app", destination: url) }
+                    SettingsLink { Text("See backups") }.buttonStyle(.link)
                 }
             }
             if o.accounts.isEmpty {
@@ -32,8 +32,7 @@ struct OverviewPage: View {
             } else {
                 if let nudge = o.dueNudge {
                     Banner(symbol: "square.and.pencil") {
-                        Text("\(Text("Time to update balances.").fontWeight(.semibold)) \(nudge)")
-                        Spacer()
+                        Text("\(Text("Time to update balances.").fontWeight(.semibold)) \(nudge)").frame(maxWidth: .infinity, alignment: .leading)
                         Button("Update balances") { go(.checkin) }.buttonStyle(.borderedProminent)
                     }
                 }
@@ -186,7 +185,7 @@ private struct Accounts: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("Accounts").font(.title3.weight(.semibold)).padding(.horizontal, 8); Spacer(); Button("Add Account…") { desk.isAddingAccount = true } }
+            HStack { Text("Accounts").font(.title3.weight(.semibold)).padding(.horizontal, 8); Spacer(); Button("Import Files…") { desk.isChoosingFiles = true }; Button("Add Account…") { desk.isAddingAccount = true } }
             ForEach(AccountGroup.allCases) { g in
                 let list = o.accounts(in: g)
                 if !list.isEmpty {

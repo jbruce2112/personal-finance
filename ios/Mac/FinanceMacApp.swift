@@ -55,15 +55,8 @@ struct FinanceCommands: Commands {
                 NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: appVersion(Bundle.main.infoDictionary), .version: ""])
             }
         }
-        CommandGroup(replacing: .newItem) {
-            let isOpen = session.client?.token != nil && !lock.isLocked
-            Group {
-                Button("New Account…") { desk.isAddingAccount = true }.keyboardShortcut("n")
-                Button("Import Files…") { desk.isChoosingFiles = true }.keyboardShortcut("o")
-                Button("Update Balances") { page = DeskPage.checkin.id }.keyboardShortcut("u")
-            }
-            .disabled(!isOpen)
-        }
+        CommandGroup(replacing: .newItem) { NewCommands(session: session, lock: lock, desk: desk) }
+        CommandGroup(replacing: .saveItem) { SaveCommands(session: session, lock: lock, desk: desk) }
         CommandGroup(before: .sidebar) {
             ForEach(Array(DeskPage.main.enumerated()), id: \.element) { i, p in
                 Button(p.title) { page = p.id }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
@@ -76,6 +69,37 @@ struct FinanceCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Open the Web App") { if let url = session.client?.server { NSWorkspace.shared.open(url) } }
         }
+    }
+}
+
+// Each group is a view of its own, so it notices a sign-in or the lock.
+
+private struct NewCommands: View {
+    let session: Session
+    let lock: Lock
+    let desk: Desk
+    @AppStorage("page") private var page = DeskPage.overview.id
+    var body: some View {
+        Group {
+            Button("New Account…") { desk.isAddingAccount = true }.keyboardShortcut("n")
+            Button("Import Files…") { desk.isChoosingFiles = true }.keyboardShortcut("o")
+            Button("Update Balances") { page = DeskPage.checkin.id }.keyboardShortcut("u")
+        }
+        .disabled(session.client?.token == nil || lock.isLocked)
+    }
+}
+
+private struct SaveCommands: View {
+    let session: Session
+    let lock: Lock
+    let desk: Desk
+    var body: some View {
+        Group {
+            Button("Save a Backup…") { desk.save(.backup, session) }
+            Button("Save Cash Plan…") { desk.save(.cashPlan, session) }
+            Button("Save Retirement Figures…") { desk.save(.retirement, session) }
+        }
+        .disabled(session.client?.token == nil || lock.isLocked)
     }
 }
 

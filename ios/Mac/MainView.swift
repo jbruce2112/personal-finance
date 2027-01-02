@@ -5,6 +5,12 @@ import SwiftUI
 final class Desk {
     var isAddingAccount = false
     var isChoosingFiles = false
+    var error: String?
+
+    /// Saves a file from the server, for a menu item.
+    func save(_ file: ServerFile, _ session: Session) {
+        Task { do { try await FileSaver.save(file, session) } catch is CancellationError {} catch { self.error = error.localizedDescription } }
+    }
 }
 
 /// The sidebar, and the page it points at.
@@ -36,6 +42,7 @@ struct MainView: View {
                 session.importer.start(urls.map(ImportFile.init(url:)), session)
             }
         }
+        .background { Color.clear.alert("That didn’t work", isPresented: .init(get: { desk.error != nil }, set: { if !$0 { desk.error = nil } })) {} message: { Text(desk.error ?? "") } }
         .task(id: session.version) { await loader.load(Overview.path(range: "1y"), session) }
     }
 

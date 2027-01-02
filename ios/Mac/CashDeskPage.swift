@@ -111,7 +111,7 @@ struct CashDeskPage: View {
             }
             .id(y.year)
             Text("Drag an event by its handle to move it to another month.").font(.callout).foregroundStyle(.secondary)
-        } else { Titled(title: "Year by year") { Rows(columns: yearColumns(d), rows: shown.page.years) { picked = $0.year } } }
+        } else { Titled(title: "Year by year") { Rows(columns: yearColumns(d), rows: shown.page.years) { picked = $0.year }; Text("Each year starts from the one before, so a change in one year carries into every later one.").font(.callout).foregroundStyle(.secondary) } }
         projects(d)
         Card(title: "This plan") {
             HStack {
@@ -126,6 +126,8 @@ struct CashDeskPage: View {
     }
 
     @ViewBuilder private func projects(_ d: CashDesk) -> some View {
+        // What this project and the ones before it come to.
+        let totals = d.projects.reduce(into: (sum: 0, at: [Int: Int]())) { t, p in t.sum += p.cents; t.at[p.id] = t.sum }.at
         HStack { Text("Projects").font(.headline); Spacer(); Button("Add a Project…") { sheet = .project(nil) } }
         if d.projects.isEmpty { Text("List home projects and what they cost, then give each one a date in the plan.").foregroundStyle(.secondary) } else {
             Rows(columns: [
@@ -134,6 +136,7 @@ struct CashDeskPage: View {
                     if p.done { Text("✓ Done") } else if let on = p.date { Text(Day.label(on)) } else { Button("Add to a Year") { editing = Editing(fill: .init(projectId: p.id)) }.buttonStyle(.link).accessibilityLabel("Add \(p.name) to a year") }
                 },
                 Column<Project>("Cost", width: 120, isNumber: true, key: { .number(Double($0.cents)) }) { Text(PlanMoney.whole($0.cents)).monospacedDigit() },
+                Column<Project>("Total spent", width: 120, isNumber: true, key: { .number(Double(totals[$0.id] ?? 0)) }) { Text(PlanMoney.whole(totals[$0.id] ?? 0)).monospacedDigit() },
             ], rows: d.projects, hasButtons: true)
         }
     }
