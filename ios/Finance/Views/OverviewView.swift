@@ -19,16 +19,7 @@ struct OverviewView: View {
             if o.accounts.isEmpty {
                 Section { Text("Nothing here yet. Import a file or add an account in the web app, and it will show up here.").foregroundStyle(.secondary) }
             } else {
-                if let due = o.dueCount, let note = o.dueNote {
-                    Section { NavigationLink { CheckinView() } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Update balances").fontWeight(due > 0 ? .semibold : .regular)
-                                Text(note).font(.footnote).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: due == 0 ? "checkmark.circle" : "square.and.pencil") }
-                    } }
-                }
+                if o.updateIsDue { UpdateRow(o: o) }
                 Section { NetWorthCard(o: o, range: $range, measure: $measure) }.listRowSeparator(.hidden)
                 if let why = o.why {
                     Section(why.heading(measure)) {
@@ -57,6 +48,8 @@ struct OverviewView: View {
                 }
                 let closed = o.closedAccounts
                 if !closed.isEmpty { Section { DisclosureGroup("Closed accounts") { ForEach(closed) { a in NavigationLink(value: a) { AccountRow(a: a) } } } } }
+                // With nothing due it waits down here, for entering a balance early.
+                if !o.updateIsDue { UpdateRow(o: o) }
             }
         } onSettled: { [range] ok in
             if ok { shownRange = range } else if let shownRange { self.range = shownRange }
@@ -67,6 +60,24 @@ struct OverviewView: View {
             ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
         }
         .navigationDestination(for: Account.self) { AccountView(account: $0) }
+    }
+}
+
+/// The way into Update balances. A server too old to have it gets no row.
+private struct UpdateRow: View {
+    let o: Overview
+
+    var body: some View {
+        if let note = o.dueNote {
+            Section { NavigationLink { CheckinView() } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Update balances").fontWeight(o.updateIsDue ? .semibold : .regular)
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: o.updateIsDue ? "square.and.pencil" : "checkmark.circle") }
+            } }
+        }
     }
 }
 

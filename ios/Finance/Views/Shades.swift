@@ -12,7 +12,17 @@ extension AppColor {
         case .pink: Color(0xC2307C, 0xE0559F)
         }
     }
-    /// For buttons, links and the tab bar. Dark enough to read as text.
+    /// Under white text, in light and dark.
+    var fill: Color {
+        switch self {
+        case .blue: Color(0x1B64BE, 0x1B64BE)
+        case .teal: Color(0x076B6B, 0x076B6B)
+        case .green: Color(0x16702F, 0x16702F)
+        case .purple: Color(0x5F3CC4, 0x5F3CC4)
+        case .pink: Color(0xA82768, 0xA82768)
+        }
+    }
+    /// For links and the tab bar. Dark enough to read as text.
     var tint: Color {
         switch self {
         case .blue: Color(0x1B64BE, 0x84B9F3)

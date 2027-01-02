@@ -11,6 +11,7 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(o.change(.net)?.when, "in the past year")
         XCTAssertEqual(o.change(.assets)?.amount, "▲ $1,000 (<0.1%)")
         XCTAssertEqual(o.change(.assets)?.when, "since Jan 1, 2030")
+        XCTAssertEqual(o.change(.assets)?.unbrokenWhen, "since\u{00A0}Jan\u{00A0}1,\u{00A0}2030")
         XCTAssertNil(o.change(.debts))
         XCTAssertEqual(o.points(.net).map { $0.amount(.net) }, [900, 700])
         XCTAssertEqual(o.points(.assets).map { $0.amount(.assets) }, [900, 1000])
@@ -33,6 +34,10 @@ final class OverviewTests: XCTestCase {
         XCTAssertNil(try overview(accounts: [account()]).dueNote)
         XCTAssertNil(try overview(accounts: [account()]).dueCount)
         XCTAssertEqual(try overview(accounts: [account(due: true), account(id: 2, due: false)]).dueCount, 1)
+        // Only a balance that's due puts the row at the top.
+        XCTAssertTrue(try overview(accounts: [account(due: true), account(id: 2, due: false)]).updateIsDue)
+        XCTAssertFalse(try overview(accounts: [account(due: false)]).updateIsDue)
+        XCTAssertFalse(try overview(accounts: [account()]).updateIsDue)
     }
 
     func testTotalsAndAccounts() throws {
