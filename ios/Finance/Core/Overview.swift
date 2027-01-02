@@ -11,6 +11,8 @@ extension Overview {
     var dueNote: String? {
         dueCount.map { $0 == 0 ? "Everything is up to date" : "\($0) account\($0 == 1 ? " needs" : "s need") an update" }
     }
+    /// Whether Update balances belongs at the top.
+    var updateIsDue: Bool { (dueCount ?? 0) > 0 }
     /// A figure on the day picked in the chart, or today's.
     func amount(_ m: Measure, at point: Point?) -> Int { point?.amount(m) ?? amount(m) }
     static func netTitle(at point: Point?) -> String { point.map { "Net worth on \(Day.label($0.date))" } ?? "Net worth" }
@@ -49,6 +51,8 @@ extension Overview.Change {
         guard let amount else { return Words(lead: "\(start)\(name == nil ? "No" : "no") change ", amount: nil, isGood: good, spoken: "\(start)no change \(when)") }
         return Words(lead: start, amount: amount, isGood: good, spoken: "\(start)\(cents < 0 ? "down" : "up")\(amount.dropFirst()) \(when)")
     }
+    /// `when` with spaces that don't break, so a date moves to the next line whole.
+    var unbrokenWhen: String { when.replacingOccurrences(of: " ", with: "\u{00A0}") }
     var addedNote: String { "Includes \(added.count == 1 ? "an account" : "\(added.count) accounts") with no balance before then:" }
     /// Said of the button that lists those accounts.
     static func listState(isOpen: Bool) -> String { isOpen ? "Shown" : "Hidden" }
