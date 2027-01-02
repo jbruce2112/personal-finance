@@ -238,3 +238,37 @@ it('writes only the prices that changed', async () => {
   await refreshPrices(db, source);
   expect(new Valuer(db).price('S:AAA', T)!.price).toBe(13);
 });
+
+describe('a change of type to or from crypto', () => {
+  const keys = () => db.prepare('SELECT DISTINCT key FROM positions ORDER BY key').pluck().all();
+  it('takes holdings, typed prices, the price source and the cash plan along, and back', async () => {
+    const { id } = await call('POST', '/api/accounts', { name: 'Coins', kind: 'brokerage' });
+    const other = (await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' })).id;
+    await call('PUT', `/api/accounts/${id}/positions`, { date: ago(5), positions: [{ symbol: 'BTC', quantity: 2, price: 100 }, { symbol: '', name: 'Cash', quantity: 7 }] });
+    await call('PUT', `/api/accounts/${other}/positions`, { date: ago(5), positions: [{ symbol: 'BTC', quantity: 1 }] });
+    db.prepare("INSERT INTO prices (key, date, price, source) VALUES ('S:BTC', ?, 40, 'quote')").run(ago(1));
+    await call('PUT', '/api/cash/settings', { start: { date: ago(5), cents: 0 }, follow: { fund: { accountId: id, key: 'S:BTC' }, loan: null } });
+    await call('PATCH', `/api/accounts/${id}`, { kind: 'crypto' });
+    expect(keys()).toEqual(['C:BTC', 'CASH', 'S:BTC']);
+    // 2 coins at the typed price and 7 in cash, and the other account still at the stock's.
+    expect((await call('GET', `/api/accounts/${id}`)).cents).toBe(20700);
+    expect((await call('GET', `/api/accounts/${other}`)).cents).toBe(4000);
+    expect((await call('GET', '/api/cash')).follow.fund.key).toBe('C:BTC');
+    await call('PATCH', `/api/accounts/${id}`, { kind: 'brokerage' });
+    expect((await call('GET', '/api/cash')).follow.fund.key).toBe('S:BTC');
+    expect(keys()).toEqual(['CASH', 'S:BTC']);
+  });
+});
+
+it('keeps an imported account that payments or house prices were set up on, when the import is undone', async () => {
+  const file = (name: string) => upload(`${name}.csv`, `Date,Balance\n${ago(40)},-500\n`);
+  const kept = file('Car loan'), gone = file('Boat loan');
+  await commitImport(db, kept, {});
+  await commitImport(db, gone, {});
+  const find = (name: string) => db.prepare('SELECT id FROM accounts WHERE name = ?').pluck().get(name) as number | undefined;
+  expect(await call('PUT', `/api/accounts/${find('Car loan')}/loan`, { loan: { rate: 0.05, payment: 10000, day: 1 } })).toEqual({ ok: true });
+  undoImport(db, kept);
+  undoImport(db, gone);
+  expect(find('Car loan')).toBeDefined();
+  expect(find('Boat loan')).toBeUndefined();
+});
