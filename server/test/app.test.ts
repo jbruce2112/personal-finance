@@ -61,6 +61,40 @@ describe('sign in', () => {
     expect((await web.inject({ url: '/api/nothing' })).statusCode).toBe(404);
     rmSync(webDir, { recursive: true });
   });
+  it('asks for the password however the address is written', async () => {
+    const db = openDb(':memory:'), webDir = mkdtempSync(join(tmpdir(), 'pf-web-'));
+    writeFileSync(join(webDir, 'index.html'), '<title>Finances</title>');
+    const app = buildApp({ db, webDir });
+    const token = (await app.inject({ method: 'POST', url: '/api/setup', payload: { password: 'long enough' } })).json().token;
+    const headers = { authorization: `Bearer ${token}` };
+    const add = await app.inject({ method: 'POST', url: '/api/accounts', headers, payload: { name: 'Bank', kind: 'checking', cents: 100 } });
+    expect(add.statusCode).toBe(200);
+    const prefixes = ['/%61pi', '/a%70i', '/ap%69', '/%61%70%69'];
+    const path: string[] = [], open = ['/api/session', '/api/setup', '/api/login', '/api/health'];
+    let checked = 0;
+    for (const line of app.printRoutes({ commonPrefix: false }).split('\n')) {
+      const m = /^([│ ]*)[├└]── (\S+) \((.+)\)$/.exec(line);
+      if (!m) continue;
+      const depth = m[1].length / 4, route = (path[depth - 1] ?? '') + m[2];
+      path[depth] = route;
+      if (route === '*' || open.includes(route)) continue;
+      for (const method of m[3].split(', ')) for (const prefix of prefixes) {
+        const url = route.replace(/^\/api/, prefix).replace(/:\w+/g, '1');
+        const r = await app.inject({ method: method as 'GET', url });
+        expect(r.statusCode, `${method} ${url}`).toBe(401);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(240);
+    // Nothing was changed, and signed in the same addresses still work.
+    expect(db.prepare('SELECT count(*) n FROM accounts').get()).toEqual({ n: 1 });
+    expect((await app.inject({ url: '/%61pi/overview', headers })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/%61pi/health' })).statusCode).toBe(200);
+    const s = await app.inject({ url: '/%61pi/session' });
+    expect(s.headers['cache-control']).toBe('no-store');
+    for (const url of ['/', '/index.html', '/retirement']) expect((await app.inject({ url })).body, url).toContain('Finances');
+    rmSync(webDir, { recursive: true });
+  });
   it('slows down guessing', async () => {
     for (let i = 0; i < 8; i++) await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'x' } });
     expect((await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'long enough' } })).statusCode).toBe(429);
