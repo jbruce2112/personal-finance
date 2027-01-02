@@ -19,7 +19,7 @@ import FoundationNetworking
     }
     private func preview(_ s: String) throws -> ImportPreview { try Client.decode(Data(s.utf8)) }
 
-    func testWhatTheReviewSays() throws {
+    func testWhatTheReviewSays() async throws {
         let p = try preview(json(sections: section(issues: #"{"row":3,"reason":"No date","level":"error","text":"x"},{"row":4,"reason":"Total","level":"skipped","text":"y"}"#)))
         XCTAssertEqual(p.tabs.map(\.title), ["Possible duplicates (1)", "New transactions (1)", "Balances (1)", "Skipped rows (1)"])
         XCTAssertEqual(p.allWarnings, ["Same"])
@@ -34,14 +34,14 @@ import FoundationNetworking
         XCTAssertEqual(ImportSummary().text, "nothing")
     }
 
-    func testAsksAboutAnAccountFirst() throws {
+    func testAsksAboutAnAccountFirst() async throws {
         let p = try preview(json(accounts: place(similar: #"{"id":4,"name":"Everyday card"}"#)))
         XCTAssertFalse(p.canImport)
         XCTAssertEqual(p.footnote, "Say where Card goes first. You can undo this import later.")
         XCTAssertEqual(p.accounts[0].question, "Is this your Everyday card account?")
     }
 
-    func testChoices() throws {
+    func testChoices() async throws {
         let p = try preview(json()), s = p.sections[0]
         var c = ImportChoices()
         XCTAssertEqual(c.body, ["sections": [:], "accounts": [:], "signs": [:], "include": [], "exclude": []])
@@ -60,7 +60,7 @@ import FoundationNetworking
         XCTAssertEqual(c.accounts, ["Card": ["accountId": 3], "Other": ["skip": true]])
     }
 
-    func testSwappedSigns() throws {
+    func testSwappedSigns() async throws {
         var c = ImportChoices()
         let a = try preview(json()).accounts[0], flipped = try preview(json(accounts: place(flipped: true))).accounts[0], credit = try preview(json(accounts: place(credit: true))).accounts[0]
         XCTAssertEqual([a.swap(c).sign, flipped.swap(c).sign], ["flipped", "normal"])
@@ -73,7 +73,7 @@ import FoundationNetworking
         XCTAssertEqual(try preview(json(accounts: place(target: #"{"create":{"name":"x","kind":"brokerage"}}"#))).swaps([]).count, 0)
     }
 
-    func testSections() throws {
+    func testSections() async throws {
         func contents(_ heads: String) throws -> String { try preview(json(sections: section(signature: "across", headers: heads, editable: false))).sections[0].contents }
         XCTAssertEqual(try contents(#""Account","2024","2025""#), "Balances, with a column for each year")
         XCTAssertEqual(try contents(#""Account","Jan 2025","Feb 2025""#), "Balances, with a column for each month")
@@ -84,7 +84,7 @@ import FoundationNetworking
         XCTAssertTrue(try preview(json()).sections[0].asksDateOrder)
     }
 
-    func testPastImports() throws {
+    func testPastImports() async throws {
         let p: [PastImport] = try Client.decode(Data(#"[{"id":3,"filename":"a.csv","format":"csv","status":"undone","summary":{"transactions":2,"positions":0,"balances":0},"committed_at":"2026-03-05 12:00:00"}]"#.utf8))
         XCTAssertTrue(p[0].isUndone)
         XCTAssertEqual([p[0].summary.text, p[0].date], ["2 transactions", "Mar 5, 2026"])

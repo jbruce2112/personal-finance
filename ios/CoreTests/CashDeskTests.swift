@@ -19,7 +19,7 @@ import XCTest
     private func said(_ run: () throws -> Any) -> String { do { _ = try run(); return "" } catch { return (error as? Problem)?.message ?? "\(error)" } }
 
     /// The cases of server/test/drop.test.ts.
-    func testDropDates() {
+    func testDropDates() async {
         func drop(_ list: [String], _ i: Int, _ gap: Int, today: String = "2029-06-01") -> String? {
             let rows = list.map { x -> (date: String, kind: String) in let p = x.split(separator: " "); return ("2030-\(p[0])", p.count > 1 ? String(p[1]) : "amount") }
             return PlanDrop.date(rows, i, gap: gap, today: today).map { String($0.dropFirst(5)) }
@@ -37,7 +37,7 @@ import XCTest
         XCTAssertEqual(drop(["01-01 initial", "03-01", "10-05"], 2, 1, today: "2030-07-10"), "02-05")
     }
 
-    func testArrowKeysStepOverTheRowItself() throws {
+    func testArrowKeysStepOverTheRowItself() async throws {
         let y = try desk().page.years[0]
         XCTAssertEqual(y.rows.count, 2)
         XCTAssertEqual(y.step(1, from: nil, by: -1), 1)
@@ -45,7 +45,7 @@ import XCTest
         XCTAssertEqual(y.step(0, from: nil, by: 1), 2)
     }
 
-    func testWhatThePageSays() throws {
+    func testWhatThePageSays() async throws {
         let d = try desk()
         XCTAssertTrue(d.canRemoveYear)
         XCTAssertEqual(d.removeYearTitle, "Remove 2031 and Its 1 Event")
@@ -66,7 +66,7 @@ import XCTest
         XCTAssertFalse(followed.typesBalances)
     }
 
-    func testRealBalances() throws {
+    func testRealBalances() async throws {
         let d = try desk(checks: #"{"id":1,"date":"2030-01-05","of":"fund","cents":900000,"planned":1050000},{"id":-1,"date":"2030-01-09","of":"fund","cents":910000,"planned":900000,"from":"Savings","accountId":1},{"id":3,"date":"2030-01-09","of":"loan","cents":1,"planned":900000}"#)
         XCTAssertEqual(d.soFar(2030), "So far you have $1,400 less than the events add up to.")
         XCTAssertEqual(d.biggestGap(2030), "The biggest gap is $1,500 on Jan 5.")
@@ -78,7 +78,7 @@ import XCTest
         XCTAssertEqual(said { try CashChange.price("AAA", "0") }, "Enter a price in dollars.")
     }
 
-    func testEvents() throws {
+    func testEvents() async throws {
         let d = try desk(projects: "\(fence),\(shed)")
         var f = EventForm(d, year: 2031)
         XCTAssertEqual(Day.iso(f.date), "2031-01-01")
@@ -117,7 +117,7 @@ import XCTest
         XCTAssertEqual(gap.amountText, "1500")
     }
 
-    func testWhatAnEventWouldDo() throws {
+    func testWhatAnEventWouldDo() async throws {
         var f = EventForm(try desk(), year: 2030)
         func note(_ event: String, before: Int) throws -> String? { (try Client.decode(Data(#"{"payoff":null,"event":\#(event),"years":[{"year":2030,"before":{"date":"2030-02-01","cents":\#(before)},"after":{"date":"2030-03-01","cents":500000}}]}"#.utf8)) as CashTry).note(f) }
         XCTAssertEqual(try note(#"{"cents":-5000,"balance":700000}"#, before: 600000), "−$50, leaving $7,000. The lowest point in 2030 goes from $6,000 to $5,000, on Mar 1.")
@@ -126,7 +126,7 @@ import XCTest
         XCTAssertEqual(try note(#"{"cents":0,"balance":700000,"price":null}"#, before: 500000)?.prefix(41), "There is no price for this ticker yet, so")
     }
 
-    func testLoan() throws {
+    func testLoan() async throws {
         let d = try desk()
         var f = PlanLoanForm(d.settings.loan)
         XCTAssertEqual([f.rate, f.payment, f.number], ["7.25", "450.50", "3"])
@@ -138,7 +138,7 @@ import XCTest
         XCTAssertFalse(PlanLoanForm(nil).canSave)
     }
 
-    func testSettings() throws {
+    func testSettings() async throws {
         let d = try desk(projects: "\(fence),\(shed)", setup: #"{"2030":{"main":"Fund","side":null,"target":null},"2031":{"main":"Fund","side":null,"target":{"name":"Deck","cents":500000}}}"#)
         var f = PlanSettingsForm(d, year: 2031)
         XCTAssertEqual(f.goal, .other)
@@ -157,14 +157,14 @@ import XCTest
         XCTAssertEqual(linked.goal, .project(7))
     }
 
-    func testPlanFile() throws {
+    func testPlanFile() async throws {
         XCTAssertEqual(said { try CashPlanFile(Data("[]".utf8)) }, "That isn’t a cash plan file. Balances go on the Import files page.")
         let f = try CashPlanFile(Data(#"{"cashPlan":{"events":[{"cents":5}],"start":null}}"#.utf8))
         XCTAssertEqual(f.done, "Cash plan loaded, with 1 event.")
         XCTAssertEqual(f.load(replace: true).body, ["cashPlan": ["events": [["cents": 5]], "start": nil], "replace": true])
     }
 
-    func testProjects() throws {
+    func testProjects() async throws {
         let page: ProjectsPage = try Client.decode(Data(#"{"projects":[\#(fence),\#(shed)]}"#.utf8)), p = page.sorted[0]
         XCTAssertEqual(page.sorted.map(\.id), [8, 7])
         XCTAssertEqual(p.progressNote, "1 of 2 done. $100 still to go.")
@@ -188,7 +188,7 @@ import XCTest
         XCTAssertEqual(try new.request().body, ["name": "Deck", "cents": 9000, "done": false, "items": []])
     }
 
-    func testPastedRows() {
+    func testPastedRows() async {
         var f = ProjectForm()
         f.addLine()
         XCTAssertFalse(f.paste("just words", at: f.lines[0].id))
