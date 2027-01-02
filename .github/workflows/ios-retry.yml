@@ -1,0 +1,24 @@
+name: Retry iPhone app
+# GitHub cancels a job when none of its Macs is free within 15 minutes, and doesn't try again. This does, up to three times.
+on:
+  workflow_run:
+    workflows: [iPhone app]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  retry:
+    # A run that lost its Mac counts as failed. One replaced by a newer push, or stopped by hand, counts as cancelled.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3
+    runs-on: ubuntu-latest
+    steps:
+      # It checks out nothing, because it can re-run jobs and a pull request's code shouldn't get to.
+      - name: Run it again if no job really failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # A job that never got a Mac is cancelled without having run a step.
+          real=$(gh api "$RUN/attempts/$ATTEMPT/jobs" --jq '[.jobs[] | select(.conclusion != "success" and (.conclusion != "cancelled" or (.steps | length) > 0))] | length')
+          if [ "$real" = 0 ]; then gh api -X POST "$RUN/rerun"; else echo "The build itself failed, so it isn't run again."; fi
