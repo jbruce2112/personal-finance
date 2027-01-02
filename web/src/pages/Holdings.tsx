@@ -12,8 +12,8 @@ function places(h: any): { id: number; name: string; quantity: number }[] {
 }
 
 export function HoldingsPage() {
-  const { data, error, reload } = useApi('/holdings'), [edit, setEdit] = useState<any>(null), [amounts, setAmounts] = useState<any>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  if (error) return <LoadError error={error} retry={reload} />;
+  const { data, error, reload } = useApi('/holdings', true), [edit, setEdit] = useState<any>(null), [amounts, setAmounts] = useState<any>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
+  if (error && !data) return <LoadError error={error} retry={reload} />;
   if (!data) return null;
   const { holdings: hs, quotes, unlistedCents, accounts, addTo } = data, total = hs.reduce((s: number, h: any) => s + h.cents, 0) + unlistedCents, max = hs[0]?.cents || 1;
   const held: Slice[] = hs.map((h: any) => ({ key: h.key, label: h.symbol || h.name, cents: h.cents }));
@@ -25,6 +25,7 @@ export function HoldingsPage() {
   const refresh = async () => { setBusy(true); setMsg(''); try { await api('/prices/refresh', 'POST', {}); reload(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); } };
   return (
     <>
+      {error && <LoadError error={error} retry={reload} />}
       <Card title="Investments" action={<div className="row end-row">{quotes.enabled ? <button onClick={refresh} disabled={busy}>{busy ? 'Updating…' : 'Update prices'}</button> : <a href="#/settings">Turn on automatic prices</a>}{addTo.length > 0 && <button onClick={() => setAdding(true)}>Add a holding</button>}</div>}>
         <p className="big">{money(total)}</p>
         {quotes.enabled && quotes.last && <p className="muted">Prices updated {new Date(quotes.last.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.</p>}

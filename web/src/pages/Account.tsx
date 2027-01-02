@@ -5,9 +5,9 @@ import { Amount } from '../inputs';
 import { Card, Confirm, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
-  const [offset, setOffset] = useState(0), [range, setRange] = useState(''), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}${range && `&range=${range}`}`), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null), [all, setAll] = useState(false);
+  const [offset, setOffset] = useState(0), [range, setRange] = useState(''), { data: a, error, reload } = useApi(`/accounts/${id}?offset=${offset}${range && `&range=${range}`}`, true), [open, setOpen] = useState<'balance' | 'holdings' | 'edit' | 'area' | 'loan' | null>(null), [fixing, setFixing] = useState<any>(null), [all, setAll] = useState(false);
   const from = back === '/' ? 'Overview' : 'Investments';
-  if (error) return <LoadError error={error} retry={reload}> <a href={`#${back}`}>Back to {from.toLowerCase()}</a></LoadError>;
+  if (error && !a) return <LoadError error={error} retry={reload}> <a href={`#${back}`}>Back to {from.toLowerCase()}</a></LoadError>;
   if (!a) return null;
   const sign = isDebt(a.kind) ? -1 : 1, close = () => { setOpen(null); setFixing(null); }, done = () => { close(); reload(); };
   // Lots of one holding share a slice.
@@ -17,6 +17,7 @@ export function AccountPage({ id, back = '/' }: { id: number; back?: string }) {
   return (
     <>
       <p><a href={`#${back}`}>← {from}</a></p>
+      {error && <LoadError error={error} retry={reload} />}
       <Card>
         <div className="hero"><div><span className="muted">{a.name} · {KINDS[a.kind]}{a.closed ? ' · closed' : ''}</span><h1>{money(a.cents === null ? null : a.cents * sign, true)}</h1>{a.chart && <Change owed={isDebt(a.kind)} change={a.chart.change} />}<span className="muted">{a.asOf ? `As of ${day(a.asOf)}` : 'No balance yet, so it isn’t counted. Enter one to include it'}{isDebt(a.kind) ? ', amount you owe' : ''}</span></div>
           <div className="row">{isInvestment(a.kind) && <button onClick={() => setOpen('holdings')}>Edit holdings</button>}<button onClick={() => setOpen('balance')}>Update balance</button><button onClick={() => setOpen('edit')}>Edit account</button></div></div>
@@ -113,7 +114,7 @@ function AddBalance({ a, sign, old, onClose, onDone }: any) {
   const [v, setV] = useState(old ? ((old.cents * sign) / 100 || 0).toFixed(2) : ''), [d, setD] = useState(old?.date ?? todayIso());
   return <Dialog title={old ? 'Edit balance' : 'Update balance'} onClose={onClose}><Form submit="Save balance" onSubmit={async () => { const c = toCents(v); if (c === null) throw new Error('Enter the balance as a number.'); await api(old ? `/balances/${old.id}` : `/accounts/${a.id}/balances`, old ? 'PUT' : 'POST', { cents: c * sign, date: d }); onDone(); }}>
     <div className="two"><Field label={sign < 0 ? 'Amount you owe' : 'Balance'}><Amount autoFocus required inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></Field><Field label="At the end of"><input type="date" required max={todayIso()} value={d} onChange={(e) => setD(e.target.value)} /></Field></div>
-    <p className="muted">{old ? 'Your net worth from that day on is worked out again.' : a.loan ? 'This becomes the new starting point, and the monthly payments carry on from the day you choose.' : a.follows ? 'This becomes the new starting point, and the index moves it from there.' : a.positions ? 'This account is valued from its holdings. A balance dated after them replaces that value until you update the holdings.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
+    <p className="muted">{old ? 'Your net worth from that day on is worked out again.' : a.loan ? 'This becomes the new starting point, and the monthly payments carry on from the day you choose.' : a.follows ? 'This becomes the new starting point, and the index moves it from there.' : a.positions ? 'This account is valued from its holdings. A balance dated after their day replaces that value until you update the holdings. For their own day, edit the holdings instead.' : 'Add older balances too, so your net worth history doesn’t jump on the day you added this account.'}</p></Form></Dialog>;
 }
 
 export function EditHoldings({ a, onClose, onDone }: any) {
@@ -122,7 +123,7 @@ export function EditHoldings({ a, onClose, onDone }: any) {
   const [rows, setRows] = useState<any[]>(() => [...(a.positions ?? old?.rows ?? []).map((p: any) => ({ symbol: p.symbol, name: p.name, quantity: String(p.quantity), price: '', now: p.current })), blank]);
   const up = (i: number, k: string, v: string) => { const n = rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)); if (i === rows.length - 1) n.push(blank); setRows(n); };
   return <Dialog title={`Holdings in ${a.name}`} onClose={onClose}><Form submit="Save holdings" onSubmit={async () => {
-    const list = rows.filter((r) => r.symbol.trim() || r.name.trim() || r.quantity.trim()).map((r) => {
+    const list = rows.filter((r) => r.symbol.trim() || r.name.trim() || r.quantity.trim() || r.price.trim()).map((r) => {
       const quantity = Number(r.quantity.replace(/[,$]/g, '')), p = r.price.trim() ? Number(r.price.replace(/[,$]/g, '')) : null;
       if (!r.quantity.trim() || !Number.isFinite(quantity)) throw new Error(`Enter a quantity for ${r.symbol || r.name || 'every row'}.`);
       if (p !== null && !(p >= 0)) throw new Error(`Enter the price of ${r.symbol || r.name} as a number.`);

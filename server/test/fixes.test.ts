@@ -196,3 +196,45 @@ describe('figures kept between requests', () => {
     expect(Valuer.of(db).accounts.length).toBe(before);
   });
 });
+
+it('refuses a balance on a day that has holdings, where it would never count', async () => {
+  const { id } = await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage', cents: 100, date: ago(9) });
+  await call('PUT', `/api/accounts/${id}/positions`, { positions: [{ symbol: 'AAA', quantity: 1, price: 10 }] });
+  const post = await app.inject({ method: 'POST', url: `/api/accounts/${id}/balances`, payload: { cents: 5000 }, headers });
+  expect(post.statusCode).toBe(400);
+  expect(post.json().error).toContain('Edit the holdings');
+  const [old] = (await call('GET', `/api/accounts/${id}`)).balances;
+  expect((await app.inject({ method: 'PUT', url: `/api/balances/${old.id}`, payload: { cents: 5000, date: T }, headers })).statusCode).toBe(400);
+  expect((await call('PUT', `/api/balances/${old.id}`, { cents: 5000, date: ago(8) })).ok).toBe(true);
+});
+
+it('previews the same import again without piling things up, and never shows one file for another', async () => {
+  const file = ofx('CARD', 1200, txn(5, 500, '1', 'PAYMENT'));
+  const id = upload('a.ofx', file), first = await buildPreview(db, id);
+  expect(await buildPreview(db, id)).toEqual(first);
+  db.prepare('DELETE FROM imports WHERE id = ?').run(id);
+  const next = upload('b.ofx', ofx('CARD', 700, ''));
+  expect(next).toBe(id);
+  expect((await buildPreview(db, next)).balances.map((b) => b.cents)).toEqual([-70000]);
+});
+
+it('writes only the prices that changed', async () => {
+  const { id } = await call('POST', '/api/accounts', { name: 'Broker', kind: 'brokerage' });
+  await call('PUT', `/api/accounts/${id}/positions`, { date: ago(3), positions: [{ symbol: 'AAA', quantity: 1, price: 10 }] });
+  let last = 12;
+  const source = async (): Promise<Quote> => ({ currency: 'USD', splits: [{ date: ago(30), ratio: 1 }], closes: [{ date: ago(3), price: 10 }, { date: ago(1), price: last }] });
+  const changes = () => (db.prepare('SELECT total_changes() n').get() as { n: number }).n;
+  const ids = () => db.prepare("SELECT id FROM prices WHERE source = 'quote' ORDER BY date").pluck().all() as number[];
+  await refreshPrices(db, source);
+  const before = changes(), rows = ids();
+  await refreshPrices(db, source);
+  expect(changes()).toBe(before);
+  last = 13;
+  await refreshPrices(db, source);
+  expect(ids()[0]).toBe(rows[0]);
+  expect(changes()).toBe(before + 2);
+  // A price saved for a quoted day later on doesn't outlast the next look, as before.
+  db.prepare("INSERT INTO prices (key, date, price, source) VALUES ('S:AAA', ?, 14, 'manual')").run(ago(1));
+  await refreshPrices(db, source);
+  expect(new Valuer(db).price('S:AAA', T)!.price).toBe(13);
+});

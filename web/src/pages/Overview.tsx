@@ -6,20 +6,22 @@ import { periodName, WhyList } from './Changes';
 import { Card, Dialog, Field, Form, KindSelect, LoadError, Notice } from '../ui';
 
 export function Overview() {
-  const [range, setRange] = useState('1y'), { data: o, error, reload } = useApi(`/overview?range=${range}`), [adding, setAdding] = useState(false), [measure, setMeasure] = useState<Measure>('net');
-  if (error) return <LoadError error={error} retry={reload} />;
+  const [range, setRange] = useState('1y'), { data: o, error, reload } = useApi(`/overview?range=${range}`, true), [adding, setAdding] = useState(false), [measure, setMeasure] = useState<Measure>('net');
+  if (error && !o) return <LoadError error={error} retry={reload} />;
   if (!o) return null;
   const open = o.accounts.filter((a: any) => !a.closed), due = open.filter((a: any) => a.due).length, add = adding && <AddAccount onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />;
   const closed = o.accounts.filter((a: any) => a.closed && a.inRange);
   const pick = (m: Measure) => <button className="pick" aria-pressed={measure === m} title={`Show ${MEASURES[m].toLowerCase()} in the chart`} onClick={() => setMeasure(m)}><span className="muted">{MEASURES[m]}</span><b>{money(amount(o, m))}</b></button>;
+  const stale = error && <LoadError error={error} retry={reload} />;
   if (!o.accounts.length) return (
-    <Card className="empty">
+    <>{stale}<Card className="empty">
       <h1>See your net worth</h1><p className="muted">Import a file from your bank or brokerage, or add an account and type its balance.</p>
       <div className="row"><a className="button primary" href="#/import">Import a file</a><button onClick={() => setAdding(true)}>Add an account</button></div>{add}
-    </Card>
+    </Card></>
   );
   return (
     <>
+      {stale}
       {o.backupFailed && <Notice tone="warn">The last automatic backup didn’t work. <a href="#/settings">See backups</a></Notice>}
       {due > 0 && <div className="nudge card"><span><b>Time to update balances</b><small className="muted">{due === 1 ? '1 account needs' : `${due} accounts need`} an update.</small></span><a className="button primary" href="#/checkin">Update balances</a></div>}
       <Card>

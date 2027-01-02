@@ -101,10 +101,15 @@ export async function refreshPrices(db: Db, source: QuoteSource = yahoo): Promis
         if (JSON.stringify(db.prepare('SELECT * FROM securities WHERE key = ?').get(key)) !== JSON.stringify(s)) return;
         // The new source has answered, so what the one before it said can go.
         if (db.prepare("DELETE FROM prices WHERE key = ? AND source = 'old-quote'").run(key).changes) db.prepare('DELETE FROM splits WHERE key = ?').run(key);
+        // Only what's new or different is written. Of two prices for one day the later row counts,
+        // so a quote is also written again when something else was saved for its day after it.
+        const had = new Map<string, number | null>();
+        for (const r of db.prepare(`SELECT date, price, EXISTS (SELECT 1 FROM prices n WHERE n.key = p.key AND n.date = p.date AND n.id > p.id) passed
+          FROM prices p WHERE key = ? AND source = 'quote'`).all(key) as { date: string; price: number; passed: number }[]) had.set(r.date, r.passed || had.has(r.date) ? null : r.price);
         const del = db.prepare("DELETE FROM prices WHERE key = ? AND date = ? AND source = 'quote'");
         const ins = db.prepare("INSERT INTO prices (key, date, price, source) VALUES (?, ?, ?, 'quote')");
-        if (!proxy) for (const s of q.splits ?? []) db.prepare('INSERT INTO splits VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ratio = excluded.ratio').run(key, s.date, s.ratio);
-        for (const c of closes) { del.run(key, c.date); ins.run(key, c.date, c.price); }
+        if (!proxy) for (const s of q.splits ?? []) db.prepare('INSERT INTO splits VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ratio = excluded.ratio WHERE ratio != excluded.ratio').run(key, s.date, s.ratio);
+        for (const c of closes) if (had.get(c.date) !== c.price) { del.run(key, c.date); ins.run(key, c.date, c.price); }
       })();
       updated++;
     } catch (e) {

@@ -30,8 +30,17 @@ export function Form({ onSubmit, submit, children, danger, note, disabled, class
 }
 /** Two clicks for anything that deletes data. */
 export function Confirm({ label, sure, onConfirm }: { label: string; sure: string; onConfirm: () => Promise<unknown> }) {
-  const [armed, setArmed] = useState(false), [err, setErr] = useState('');
-  return <><button type="button" className={armed ? 'danger' : 'link'} onBlur={() => setArmed(false)} onClick={() => (armed ? onConfirm().catch((e) => setErr(e.message)) : setArmed(true))}>{armed ? sure : label}</button>{err && <span className="bad-text">{err}</span>}</>;
+  const [armed, setArmed] = useState(false), [err, setErr] = useState(''), since = useRef(0), running = useRef(false);
+  const click = () => {
+    if (running.current) return;
+    if (!armed) { since.current = Date.now(); setArmed(true); return; }
+    // The second half of a double-click isn't a yes.
+    if (Date.now() - since.current < 500) return;
+    running.current = true;
+    setErr('');
+    onConfirm().catch((e) => setErr(e.message)).finally(() => { running.current = false; });
+  };
+  return <><button type="button" className={armed ? 'danger' : 'link'} onBlur={() => setArmed(false)} onClick={click}>{armed ? sure : label}</button>{err && <span className="bad-text">{err}</span>}</>;
 }
 /** One line that says what a value is, and opens to change it. */
 export function Fold({ label, note, value, open, onToggle, children }: { label: string; note?: ReactNode; value?: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
