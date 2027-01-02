@@ -1,0 +1,75 @@
+import AppKit
+import SwiftUI
+
+@main
+struct FinanceMacApp: App {
+    @State private var session: Session
+    @State private var lock: Lock
+    @State private var sleep: Sleep
+
+    init() {
+        let lock = Lock(defaults: .standard, prompt: Device.unlock, putAwayKeyboard: Device.putAwayKeyboard)
+        _session = State(initialValue: Session(tokens: Keychain(), defaults: .standard, saved: Saved(folder: URL.applicationSupportDirectory.appending(path: "saved"))))
+        _lock = State(initialValue: lock)
+        _sleep = State(initialValue: Sleep(lock))
+    }
+
+    var body: some Scene {
+        Window("Finances", id: "main") {
+            Group { if session.client?.token == nil { SignInView() } else { MainView() } }
+                .lockable()
+                .frame(minWidth: 900, minHeight: 600)
+                .tinted()
+                .environment(session)
+                .environment(lock)
+                .environment(sleep)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.refresh() }
+        }
+        .defaultSize(width: 1150, height: 780)
+        .windowResizability(.contentMinSize)
+        .commands { FinanceCommands(session: session) }
+
+        Settings {
+            SettingsView()
+                .lockable()
+                .frame(minWidth: 440, minHeight: 200)
+                .tinted()
+                .environment(session)
+                .environment(lock)
+                .environment(sleep)
+        }
+    }
+}
+
+struct FinanceCommands: Commands {
+    let session: Session
+    @AppStorage("page") private var page = DeskPage.overview.id
+
+    var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Finances") {
+                NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: appVersion(Bundle.main.infoDictionary), .version: ""])
+            }
+        }
+        // There's one window, and nothing to make in it yet.
+        CommandGroup(replacing: .newItem) {}
+        CommandGroup(before: .sidebar) {
+            ForEach(Array(DeskPage.main.enumerated()), id: \.element) { i, p in
+                Button(p.title) { page = p.id }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+            }
+            Divider()
+            HideAmountsCommand()
+            Button("Refresh") { session.refresh() }.keyboardShortcut("r")
+            Divider()
+        }
+        CommandGroup(replacing: .help) {
+            Button("Open the Web App") { if let url = session.client?.server { NSWorkspace.shared.open(url) } }
+        }
+    }
+}
+
+private struct HideAmountsCommand: View {
+    var body: some View {
+        Button(Privacy.shared.isHidden ? "Show Amounts" : "Hide Amounts") { Privacy.shared.isHidden.toggle() }.keyboardShortcut("h", modifiers: [.command, .shift])
+    }
+}

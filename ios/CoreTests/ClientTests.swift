@@ -137,7 +137,7 @@ final class ClientTests: XCTestCase {
     func testSignInNeedsSetup() async {
         let server = FakeServer { _ in reply(200, ["setup": true, "authed": false]) }
         let p = await problem { try await client(server).signIn(password: "right") }
-        XCTAssertEqual(p, Problem(message: "Choose a password in the web app first, then sign in here."))
+        XCTAssertEqual(p, Problem(kind: .noPassword, message: "Choose a password in the web app first, then sign in here."))
         XCTAssertEqual(server.log, ["GET /api/session"])
     }
 

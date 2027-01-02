@@ -9,7 +9,6 @@ struct HideAmountsButton: View {
 }
 
 extension View {
-    func hideAmountsButton() -> some View { toolbar { ToolbarItem(placement: .topBarTrailing) { HideAmountsButton() } } }
     /// A text box with a figure in it shows dots while amounts are hidden, until you're in it.
     func hiddenFigure(_ text: String, isFocused: Bool) -> some View { modifier(HiddenFigure(isCovered: Privacy.shared.isHidden && !isFocused && !text.isEmpty)) }
 }

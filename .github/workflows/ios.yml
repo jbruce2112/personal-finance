@@ -17,11 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the app
         run: xcodebuild build -project ios/Finance.xcodeproj -scheme Finance -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+      # A shared file can break either app. Signing needs an account, so it's left off here.
+      - name: Build the Mac app
+        run: xcodebuild build -project ios/Finance.xcodeproj -scheme FinanceMac -destination "generic/platform=macOS" CODE_SIGNING_ALLOWED=NO -derivedDataPath "$RUNNER_TEMP/dd" > "$RUNNER_TEMP/xcodebuild-mac.log" 2>&1
       - name: List the compiler's warnings
         if: always()
-        run: grep -E "/ios/.*warning:" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
+        run: cat "$RUNNER_TEMP"/xcodebuild*.log | grep -E "/ios/.*warning:" | sort -u | head -50 || true
       - name: Show what failed
         if: failure()
         run: |
-          grep "error:" "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -50 || true
-          tail -100 "$RUNNER_TEMP/xcodebuild.log"
+          cat "$RUNNER_TEMP"/xcodebuild*.log | grep "error:" | sort -u | head -50 || true
+          tail -n 100 "$RUNNER_TEMP"/xcodebuild*.log
