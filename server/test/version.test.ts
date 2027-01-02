@@ -17,6 +17,8 @@ it('tells only a signed-in device', async () => {
 });
 it('is the same for the iPhone app', () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-  const phone = [...read('ios/Finance.xcodeproj/project.pbxproj').matchAll(/MARKETING_VERSION = ([^;]+);/g)].map((m) => m[1]);
+  // The Mac app counts its own versions until it does everything the web app does.
+  const configs = read('ios/Finance.xcodeproj/project.pbxproj').split('isa = XCBuildConfiguration;').filter((c) => !c.includes('SDKROOT = macosx;'));
+  const phone = configs.flatMap((c) => [...c.matchAll(/MARKETING_VERSION = ([^;]+);/g)].map((m) => m[1]));
   expect(new Set(phone)).toEqual(new Set([versionText(JSON.parse(read('package.json')).version)]));
 });

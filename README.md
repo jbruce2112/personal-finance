@@ -153,9 +153,9 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 **Settings** shows the version, in the web app and in the iPhone app, which also shows the server's. The two are updated separately, so they can differ. The letters and digits after it, such as `1.0 (abc1234)`, are the commit it was built from. They're missing from a build that wasn't given one:
 
 - **Server:** `docker compose build --build-arg COMMIT=$(git rev-parse HEAD)`. CI's images have it.
-- **iPhone app:** `xcodebuild ... GIT_COMMIT=$(git rev-parse HEAD)`.
+- **iPhone and Mac apps:** `xcodebuild ... GIT_COMMIT=$(git rev-parse HEAD)`.
 
-For a new version, change `version` in `package.json` and both `MARKETING_VERSION` lines in the Xcode project, run `npm install`, and tag the commit.
+For a new version, change `version` in `package.json` and the iPhone app's `MARKETING_VERSION` lines in the Xcode project (the Mac app counts its own until it does everything the web app does), run `npm install`, and tag the commit.
 
 ## iPhone app
 
@@ -170,6 +170,19 @@ To install it you need a Mac with Xcode 27 or later:
 With a paid developer account the install lasts up to a year. With a free Apple account it stops opening after 7 days, until you run it again.
 
 The app talks only to your server. Plain HTTP works for home network and Tailscale addresses; anything else needs HTTPS. The sign-in token is kept in the phone's keychain, and the last figures are saved, encrypted, so they still show when the server is out of reach. Once a screen has loaded, the app also fetches the other tabs, time ranges and open accounts and keeps them the same way, so they open at once and away from home; only what changed is sent again. Signing out removes both.
+
+## Mac app
+
+`ios` also holds a native Mac app, for macOS 27 or later on Apple silicon. It is being built in steps. So far it signs in (or chooses a new server's password), shows Overview and each account, hides amounts, locks with Touch ID and has its settings. The rest is in the web app for now.
+
+To install it, on the Mac:
+
+```sh
+xcodebuild -project ios/Finance.xcodeproj -scheme FinanceMac -configuration Release -derivedDataPath /tmp/finances-mac DEVELOPMENT_TEAM=<your team ID> GIT_COMMIT=$(git rev-parse HEAD) -allowProvisioningUpdates build
+cp -R /tmp/finances-mac/Build/Products/Release/Finances.app /Applications/
+```
+
+Like the iPhone app it talks only to your server, keeps its sign-in token in the keychain and saves the last figures for when the server is out of reach. It needs signing with a developer account, which is what lets it use the keychain.
 
 ## Privacy
 
@@ -213,9 +226,9 @@ npm install
 npm run dev:server   # API on :8080, data in server/data
 npm run dev:web      # web app on :5173
 npm test
-swift test --package-path ios   # the iPhone app's shared code; also runs on Linux. FINANCE_SERVER=<a seeded server> adds the real one
+swift test --package-path ios   # the iPhone and Mac apps' shared code; also runs on Linux. FINANCE_SERVER=<a seeded server> adds the real one
 ```
 
-What the iPhone app says and works out lives in `ios/Finance/Core`, where `ios/CoreTests` can test it. CI runs those tests on every pull request and push, against a server filled with made-up figures by `ios/seed.mjs`, and lists their coverage. The **iPhone app** workflow checks that the app builds, on pull requests that touch `ios`. Nothing opens the app's screens, so look at them in a simulator after changing one; the same seed gives you something to look at.
+What the iPhone and Mac apps say and work out lives in `ios/Shared/Core`, what both draw in `ios/Shared/Views`, and each app's own screens in `ios/Finance` and `ios/Mac`. `ios/CoreTests` tests `Core`. CI runs those tests on every pull request and push, against a server filled with made-up figures by `ios/seed.mjs`, and lists their coverage. The **iPhone app** workflow checks that both apps build, on pull requests that touch `ios`. Nothing opens the app's screens, so look at them in a simulator, or on the Mac, after changing one; the same seed gives you something to look at.
 
 `server/src/import` holds the file readers (`parse`, `ofx`, `qif`, `grid`) and the review and commit logic (`pipeline`). `server/src/valuation.ts` works out account values and `server/src/retirement.ts` works out retirement. There used to be a Plan page with what-if plans and goals. Saved ones stay in the database, `plans.ts` and `projection.ts` still serve them to older iPhone apps, and **Settings** can save the plans to a file. Tests use made-up data; never commit real statements.

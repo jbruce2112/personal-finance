@@ -73,6 +73,34 @@ final class DeskTests: XCTestCase {
         XCTAssertEqual(sort.sorted(rows, by: keys).map(\.0), ["c", "b", "A"])
     }
 
+    func testSidebarPagesAreRemembered() {
+        for page in DeskPage.main + DeskPage.jobs + [.account(7)] { XCTAssertEqual(DeskPage(id: page.id), page) }
+        XCTAssertEqual(DeskPage(id: "nonsense"), .overview)
+        XCTAssertEqual(DeskPage(id: "account:x"), .overview)
+        XCTAssertEqual(DeskPage.main.map(\.title), ["Overview", "Investments", "Retirement", "Cash plan", "Projects"])
+        XCTAssertEqual(DeskPage.importFiles.webPath, "/import")
+        XCTAssertEqual(DeskPage.account(7).webPath, "/account/7")
+        XCTAssertEqual(DeskPage.overview.webPath, "/")
+    }
+
+    func testWordsBesideTheTables() throws {
+        XCTAssertEqual(try detail().balancesTitle, "Balance history")
+        XCTAssertEqual(try detail().transactionsNote, "For reference. This account’s value comes from its holdings.")
+        let t = AccountDetail.Transaction(id: 1, date: "2030-01-01", cents: 1, payee: "Shop", memo: "Gift", category: "Fun")
+        XCTAssertEqual(t.details, "Fun · Gift")
+    }
+
+    func testTheNudgeToUpdate() throws {
+        let overview = { (due: [Bool]) -> Overview in
+            let accounts = due.enumerated().map { i, d -> JSON in ["id": i, "name": "A", "kind": "checking", "closed": false, "group": "cash", "due": d] }
+            let json: JSON = ["net": 0, "assets": 0, "debts": 0, "byGroup": [String: Int](), "accounts": accounts, "series": [JSON](), "goals": [JSON]()]
+            return try JSONDecoder().decode(Overview.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        XCTAssertNil(try overview([false]).dueNudge)
+        XCTAssertEqual(try overview([true, false]).dueNudge, "1 account needs an update.")
+        XCTAssertEqual(try overview([true, true]).dueNudge, "2 accounts need an update.")
+    }
+
     func testMacWording() throws {
         XCTAssertEqual(reachHint(try serverURL("nas"), on: .mac), "Check that your Mac is on your home network and that the server is on.")
         XCTAssertEqual(reachHint(try serverURL("box.tail1234.ts.net"), on: .mac), "Check that Tailscale is connected on this Mac and that the server is on.")

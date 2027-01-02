@@ -32,6 +32,7 @@ struct TimeChart: View {
     let points: [DayAmount]
     let label: String
     @Binding var picked: Date?
+    var height: CGFloat = 210
 
     var body: some View {
         let main = Color.main
@@ -42,13 +43,23 @@ struct TimeChart: View {
             }
             if let picked, let p = points.nearest(picked) {
                 RuleMark(x: .value("Date", p.date)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1))
+                    #if os(macOS)
+                    // The pointer doesn't cover the figure, as a finger would, so it's said where the pointer is too.
+                    .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        VStack(alignment: .leading) {
+                            Text(Day.label(Day.iso(p.date))).foregroundStyle(.secondary)
+                            Text(Money.whole(p.cents)).fontWeight(.semibold).monospacedDigit()
+                        }
+                        .font(.caption).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    #endif
                 PointMark(x: .value("Date", p.date), y: .value(label, p.cents.dollars)).foregroundStyle(main).symbolSize(70)
             }
         }
         .scrubbing($picked)
         .chartXScale(domain: points.first!.date...points.last!.date)
         .moneyAxis()
-        .frame(height: 210)
+        .frame(height: height)
         .accessibilityLabel(points.spoken(label))
         // VoiceOver reads the plotted numbers out.
         .accessibilityHidden(Privacy.shared.isHidden)

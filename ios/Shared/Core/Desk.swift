@@ -87,3 +87,82 @@ enum SortKey: Comparable {
         }
     }
 }
+
+/// Where the Mac app's sidebar can go.
+enum DeskPage: Hashable {
+    case overview, holdings, retirement, cash, projects, checkin, changes, importFiles
+    case account(Int)
+
+    /// The five pages, which are the web app's menu and ⌘1 to ⌘5.
+    static let main: [DeskPage] = [.overview, .holdings, .retirement, .cash, .projects]
+    /// The jobs that keep the figures current.
+    static let jobs: [DeskPage] = [.checkin, .changes, .importFiles]
+
+    private static let names: [(page: DeskPage, id: String)] = [
+        (.overview, "overview"), (.holdings, "holdings"), (.retirement, "retirement"), (.cash, "cash"), (.projects, "projects"), (.checkin, "checkin"), (.changes, "changes"), (.importFiles, "import"),
+    ]
+    /// How the last page is remembered.
+    var id: String {
+        if case .account(let n) = self { return "account:\(n)" }
+        return Self.names.first { $0.page == self }!.id
+    }
+    /// Anything unknown is the overview.
+    init(id: String) {
+        if id.hasPrefix("account:"), let n = Int(id.dropFirst(8)) { self = .account(n) } else { self = Self.names.first { $0.id == id }?.page ?? .overview }
+    }
+
+    var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .holdings: "Investments"
+        case .retirement: "Retirement"
+        case .cash: "Cash plan"
+        case .projects: "Projects"
+        case .checkin: "Update balances"
+        case .changes: "Why it changed"
+        case .importFiles: "Import files"
+        case .account: "Account"
+        }
+    }
+    /// The same page in the web app.
+    var webPath: String {
+        switch self {
+        case .overview: "/"
+        case .account(let n): "/account/\(n)"
+        default: "/\(id)"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .overview: "chart.line.uptrend.xyaxis"
+        case .holdings: "chart.pie"
+        case .retirement: "beach.umbrella"
+        case .cash: "calendar"
+        case .projects: "house"
+        case .checkin: "square.and.pencil"
+        case .changes: "chart.bar"
+        case .importFiles: "square.and.arrow.down"
+        case .account: "circle.fill"
+        }
+    }
+}
+
+extension Overview {
+    /// The nudge to update balances. Nil when nothing is due.
+    var dueNudge: String? {
+        guard let n = dueCount, n > 0 else { return nil }
+        return "\(n == 1 ? "1 account needs" : "\(n) accounts need") an update."
+    }
+}
+
+extension AccountDetail.Transaction {
+    /// Under the description, beside a date column of its own.
+    var details: String { [category, memo].filter { !$0.isEmpty }.joined(separator: " · ") }
+}
+
+extension AccountDetail {
+    /// Said over the transactions of an account that isn't valued from them.
+    var transactionsNote: String? { account.group == AccountGroup.investments.rawValue ? "For reference. This account’s value comes from its holdings." : nil }
+    /// A loan that pays itself down has estimates between the balances that were entered.
+    var balancesTitle: String { outlook == nil ? "Balance history" : "Balances you entered" }
+}

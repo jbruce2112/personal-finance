@@ -12,13 +12,25 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Finance; sourceTree = "<group>";
 		};
+		F1A000000000000000000021 /* macApp */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application; includeInIndex = 0; path = Finances.app; sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		F1A000000000000000000022 /* SharedDir */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared; sourceTree = "<group>";
+		};
+		F1A000000000000000000023 /* MacDir */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Mac; sourceTree = "<group>";
+		};
 		F1A000000000000000000005 /* products */ = {
 			isa = PBXGroup;
-			children = (F1A000000000000000000001); name = Products; sourceTree = "<group>";
+			children = (F1A000000000000000000001, F1A000000000000000000021); name = Products; sourceTree = "<group>";
 		};
 		F1A000000000000000000006 /* main */ = {
 			isa = PBXGroup;
-			children = (F1A000000000000000000003, F1A000000000000000000005); sourceTree = "<group>";
+			children = (F1A000000000000000000022, F1A000000000000000000003, F1A000000000000000000023, F1A000000000000000000005); sourceTree = "<group>";
 		};
 		F1A000000000000000000007 /* appSources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -34,11 +46,27 @@
 		};
 		F1A00000000000000000000E /* appTarget */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = F1A00000000000000000000D; buildPhases = (F1A000000000000000000007, F1A000000000000000000008, F1A000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F1A000000000000000000003); name = Finance; productName = Finance; productReference = F1A000000000000000000001; productType = "com.apple.product-type.application";
+			buildConfigurationList = F1A00000000000000000000D; buildPhases = (F1A000000000000000000007, F1A000000000000000000008, F1A000000000000000000009); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F1A000000000000000000003, F1A000000000000000000022); name = Finance; productName = Finance; productReference = F1A000000000000000000001; productType = "com.apple.product-type.application";
+		};
+		F1A000000000000000000024 /* macSources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1A000000000000000000025 /* macFrameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1A000000000000000000026 /* macResources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1A000000000000000000027 /* macTarget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F1A000000000000000000028; buildPhases = (F1A000000000000000000024, F1A000000000000000000025, F1A000000000000000000026); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (F1A000000000000000000023, F1A000000000000000000022); name = FinanceMac; productName = Finances; productReference = F1A000000000000000000021; productType = "com.apple.product-type.application";
 		};
 		F1A000000000000000000012 /* project */ = {
 			isa = PBXProject;
-			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; }; buildConfigurationList = F1A000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F1A000000000000000000006; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = F1A000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (F1A00000000000000000000E);
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; }; buildConfigurationList = F1A000000000000000000014; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = F1A000000000000000000006; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = F1A000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (F1A00000000000000000000E, F1A000000000000000000027);
 		};
 		F1A000000000000000000015 /* projectDebug */ = {
 			isa = XCBuildConfiguration;
@@ -83,6 +111,30 @@
 		F1A00000000000000000000D /* appConfigs */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (F1A000000000000000000017, F1A000000000000000000018); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
+		};
+		F1A000000000000000000029 /* macDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = Config/Mac.entitlements; COMBINE_HIDPI_IMAGES = YES; ENABLE_HARDENED_RUNTIME = YES; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "Config/Mac-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Finances; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Keeps your finances locked until you open them."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connects to the finance server on your home network.";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks"); MACOSX_DEPLOYMENT_TARGET = 27.0; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = com.jbruce2112.finances.mac; PRODUCT_NAME = Finances; SDKROOT = macosx; SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		F1A00000000000000000002A /* macRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_ENTITLEMENTS = Config/Mac.entitlements; COMBINE_HIDPI_IMAGES = YES; ENABLE_HARDENED_RUNTIME = YES; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = "Config/Mac-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Finances; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Keeps your finances locked until you open them."; INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connects to the finance server on your home network.";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks"); MACOSX_DEPLOYMENT_TARGET = 27.0; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = com.jbruce2112.finances.mac; PRODUCT_NAME = Finances; SDKROOT = macosx; SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+		F1A000000000000000000028 /* macConfigs */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (F1A000000000000000000029, F1A00000000000000000002A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;
 		};
 	};
 	rootObject = F1A000000000000000000012 /* Project object */;

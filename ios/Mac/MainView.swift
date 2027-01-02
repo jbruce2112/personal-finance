@@ -1,0 +1,68 @@
+import SwiftUI
+
+/// The sidebar, and the page it points at.
+struct MainView: View {
+    @Environment(Session.self) private var session
+    @AppStorage("page") private var stored = DeskPage.overview.id
+    @State private var loader = Loader<Overview>()
+
+    var body: some View {
+        let page = DeskPage(id: stored)
+        NavigationSplitView {
+            sidebar.navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 320)
+        } detail: {
+            detail(page)
+                .navigationTitle(title(page))
+                .toolbar {
+                    ToolbarItem { HideAmountsButton() }
+                    ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { session.refresh() } }
+                }
+        }
+        .task(id: session.version) { await loader.load(Overview.path(range: "1y"), session) }
+    }
+
+    private var sidebar: some View {
+        let o = loader.value
+        return List(selection: Binding<DeskPage?>(get: { DeskPage(id: stored) }, set: { if let p = $0 { stored = p.id } })) {
+            Section { ForEach(DeskPage.main, id: \.self) { row($0) } }
+            Section("Keep up to date") {
+                ForEach(DeskPage.jobs, id: \.self) { p in row(p).badge(p == .checkin ? o?.dueCount ?? 0 : 0) }
+            }
+            if let o {
+                ForEach(AccountGroup.allCases) { g in
+                    let list = o.accounts(in: g)
+                    if !list.isEmpty {
+                        Section(g.label) {
+                            ForEach(list) { a in
+                                Label { Text(a.name) } icon: { Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(g.color) }
+                                    .tag(DeskPage.account(a.id))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ p: DeskPage) -> some View { Label(p.title, systemImage: p.symbol).tag(p) }
+
+    private func title(_ page: DeskPage) -> String {
+        if case .account(let id) = page { return loader.value?.accounts.first { $0.id == id }?.name ?? page.title }
+        return page.title
+    }
+
+    @ViewBuilder private func detail(_ page: DeskPage) -> some View {
+        switch page {
+        case .overview: OverviewPage { stored = $0.id }
+        case .account(let id): AccountPage(id: id).id(id)
+        default:
+            ContentUnavailableView {
+                Label("\(page.title) isn’t in the Mac app yet", systemImage: page.symbol)
+            } description: {
+                Text("It comes in a later step. For now it’s in the web app.")
+            } actions: {
+                if let url = session.web(page.webPath) { Link("Open in the web app", destination: url) }
+            }
+        }
+    }
+}
