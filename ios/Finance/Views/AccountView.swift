@@ -5,6 +5,8 @@ struct AccountView: View {
     @Environment(Session.self) private var session
     /// Nil until one is picked, which leaves the choice to the server.
     @State private var range: String?
+    /// The last range that could be shown.
+    @State private var shownRange: String?
     @State private var adding = false
     @State private var closing = false
     @State private var editing: AccountDetail.Balance?
@@ -66,6 +68,8 @@ struct AccountView: View {
                     }
                 } header: { Text("Transactions") } footer: { if let footer = d.transactionsFooter { Text(footer) } }
             }
+        } onSettled: { [range] ok in
+            if ok { shownRange = range } else { self.range = shownRange }
         }
         .navigationTitle(account.name)
         .navigationBarTitleDisplayMode(.inline)

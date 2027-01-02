@@ -1,6 +1,25 @@
 import XCTest
 @testable import FinanceCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
+/// Every batch's answer from the server, as it came.
+private final class Answers: @unchecked Sendable {
+    private(set) var batches: [Data] = []
+    var transport: Client.Transport {
+        { request, slow in
+            let (data, response) = try await Client.overTheNetwork(request, slow)
+            if request.url!.path == "/api/pages" { self.batches.append(data) }
+            return (data, response)
+        }
+    }
+    /// Every page in the answers since this was last asked.
+    func take() throws -> [PagesResult.Page] {
+        defer { batches = [] }
+        return try batches.flatMap { try (Client.decode($0) as PagesResult).pages }
+    }
+}
 final class RealServerTests: XCTestCase {
     /// Runs against a server filled by seed.mjs: FINANCE_SERVER=http://localhost:8080 swift test
     /// One test, because each step builds on what the one before it saved. CI always has a server, so there it can't be skipped.
@@ -122,8 +141,60 @@ final class RealServerTests: XCTestCase {
         d = try await c.send("GET", home.path)
         XCTAssertTrue(d.account.closed)
 
+        try await loadAhead(c, today: today)
+
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
         do { _ = try await Client(server: URL(string: "http://127.0.0.1:9")!).data("GET", "/session"); XCTFail("no server") } catch let p as Problem { XCTAssertEqual(p.kind, .offline) }
+    }
+
+    /// The load-ahead against the real server, through a session of its own.
+    @MainActor private func loadAhead(_ c: Client, today: String) async throws {
+        let answers = Answers(), defaults = freshDefaults(), saved = freshSaved()
+        defaults.set(c.server, forKey: "server")
+        let session = Session(tokens: FakeTokens(c.token), defaults: defaults, saved: saved, transport: answers.transport)
+        func visit() async {
+            let loader = Loader<CashPage>()
+            await loader.load("/cash", session)
+            XCTAssertEqual(loader.status, .fine)
+            await session.ahead.task?.value
+        }
+        func check<T: Decodable>(_ path: String, _: T.Type) throws {
+            let copy = try XCTUnwrap(saved.read(path), path)
+            XCTAssertNotNil(copy.tag, path)
+            _ = try Client.decode(copy.data) as T
+        }
+
+        await visit()
+        let accounts = Ahead.openAccounts(in: saved)
+        XCTAssertEqual(accounts.count, 6)
+        for (range, _) in Overview.ranges { try check(Overview.path(range: range), Overview.self) }
+        try check("/retirement", RetirementPage.self)
+        try check("/cash", CashPage.self)
+        try check("/holdings", Holdings.self)
+        try check("/checkin", Checkin.self)
+        try check("/changes?by=month", Changes.self)
+        try check("/changes?by=year", Changes.self)
+        for id in accounts { try check("/accounts/\(id)", AccountDetail.self) }
+        XCTAssertTrue(try answers.take().allSatisfy { $0.body != nil })
+
+        let card = try XCTUnwrap((Client.decode(try XCTUnwrap(saved.read("/overview?range=all")).data) as Overview).accounts.first { $0.name == "Travel card" })
+        await Loader<AccountDetail>().load(card.path, session)
+        await session.ahead.task?.value
+        for path in Ahead.ranges(of: card.id) { try check(path, AccountDetail.self) }
+        _ = try answers.take()
+
+        session.refresh()
+        await visit()
+        let again = try answers.take()
+        XCTAssertEqual(again.count, 11 + accounts.count)
+        XCTAssertEqual(again.filter { $0.body != nil || $0.status != nil }.map(\.path), [])
+
+        let _: Done = try await c.send("POST", "/accounts/\(card.id)/balances", body: NewBalance(cents: -123_456, date: today))
+        session.refresh()
+        await visit()
+        let changed = Set(try answers.take().filter { $0.body != nil }.map(\.path))
+        XCTAssertTrue(changed.isSuperset(of: Overview.ranges.map { Overview.path(range: $0.0) } + ["/checkin", card.path]), "\(changed)")
+        XCTAssertTrue(changed.isDisjoint(with: ["/holdings"] + accounts.filter { $0 != card.id }.map { "/accounts/\($0)" }), "\(changed)")
     }
 }

@@ -160,7 +160,7 @@ To install it you need a Mac with Xcode 27 or later:
 
 With a paid developer account the install lasts up to a year. With a free Apple account it stops opening after 7 days, until you run it again.
 
-The app talks only to your server. Plain HTTP works for home network and Tailscale addresses; anything else needs HTTPS. The sign-in token is kept in the phone's keychain, and the last figures are saved, encrypted, so they still show when the server is out of reach. Signing out removes both.
+The app talks only to your server. Plain HTTP works for home network and Tailscale addresses; anything else needs HTTPS. The sign-in token is kept in the phone's keychain, and the last figures are saved, encrypted, so they still show when the server is out of reach. Once a screen has loaded, the app also fetches the other tabs, time ranges and open accounts and keeps them the same way, so they open at once and away from home; only what changed is sent again. Signing out removes both.
 
 ## Privacy
 
