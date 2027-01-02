@@ -38,6 +38,7 @@ struct HoldingsView: View {
             }
         }
         .navigationTitle("Investments")
+        .hideAmountsButton()
         .navigationDestination(for: Account.self) { AccountView(account: $0) }
     }
 

@@ -14,10 +14,10 @@ struct CashView: View {
                     CashCard(d: d, y: y)
                 }.listRowSeparator(.hidden)
                 Section {
-                    AmountRow(amount: Money.whole(y.start)) { Text("Starts at") }
-                    AmountRow(amount: Money.whole(y.end)) { Text("Ends at") }
-                    AmountRow(amount: Money.whole(y.saved)) { Text("Total money in") }
-                    if let side = y.side { AmountRow(amount: Money.whole(y.sideEnd)) { Text(side) } }
+                    AmountRow(amount: PlanMoney.whole(y.start)) { Text("Starts at") }
+                    AmountRow(amount: PlanMoney.whole(y.end)) { Text("Ends at") }
+                    AmountRow(amount: PlanMoney.whole(y.saved)) { Text("Total money in") }
+                    if let side = y.side { AmountRow(amount: PlanMoney.whole(y.sideEnd)) { Text(side) } }
                     if let line = d.loanLine(y) { AmountRow(amount: line.amount) { Text(line.title) } }
                     switch d.offer(y) {
                     case .update(let follows)?:
@@ -61,7 +61,7 @@ private struct CashCard: View {
         let headline = y.headline(picked: picked)
 
         Group {
-            Hero(title: headline.title, amount: Money.whole(headline.cents))
+            Hero(title: headline.title, amount: PlanMoney.whole(headline.cents))
             Text(headline.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
         Chart {
@@ -77,7 +77,7 @@ private struct CashCard: View {
         .chartXScale(domain: first...last)
         .chartXAxis { AxisMarks(values: .stride(by: .month, count: 2)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.month(.abbreviated)) } }
         .scrubbing($picked)
-        .moneyAxis()
+        .moneyAxis(alwaysShown: true)
         .frame(height: 210)
         .accessibilityLabel(y.spoken)
 
@@ -116,14 +116,14 @@ private struct CashRow: View {
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 if r.hasAmount {
-                    Text(Money.signed(r.cents))
+                    Text(PlanMoney.signed(r.cents))
                         .fontWeight(r.isOut ? .semibold : .regular)
                         .foregroundStyle(r.isOut ? spend.tint : r.isIn ? Color.up : .primary)
                         .padding(.horizontal, 7).padding(.vertical, 1)
                         .background { if r.isOut { RoundedRectangle(cornerRadius: 7).fill(fill) } }
                         .padding(.trailing, -7)
                 }
-                Text(Money.whole(r.balance)).font(.footnote).foregroundStyle(low ? Color.down : .secondary)
+                Text(PlanMoney.whole(r.balance)).font(.footnote).foregroundStyle(low ? Color.down : .secondary)
             }.monospacedDigit().fixedSize()
         }
         .listRowBackground(r.isCheck || r.isLoanCheck ? Color.realBalance : nil)

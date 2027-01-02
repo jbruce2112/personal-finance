@@ -4,6 +4,8 @@ import SwiftUI
 struct OverviewView: View {
     @Environment(Session.self) private var session
     @AppStorage("range") private var range = "1y"
+    /// The last range that could be shown.
+    @State private var shownRange: String?
     @State private var measure = Overview.Measure.net
 
     var body: some View {
@@ -56,9 +58,12 @@ struct OverviewView: View {
                 let closed = o.closedAccounts
                 if !closed.isEmpty { Section { DisclosureGroup("Closed accounts") { ForEach(closed) { a in NavigationLink(value: a) { AccountRow(a: a) } } } } }
             }
+        } onSettled: { [range] ok in
+            if ok { shownRange = range } else if let shownRange { self.range = shownRange }
         }
         .navigationTitle("Overview")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { HideAmountsButton() }
             ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") } }
         }
         .navigationDestination(for: Account.self) { AccountView(account: $0) }

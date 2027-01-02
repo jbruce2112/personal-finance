@@ -71,6 +71,17 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
+private extension URLResponse {
+    var status: Int { (self as? HTTPURLResponse)?.statusCode ?? 0 }
+}
+
+/// What the server says about one page.
+enum PageAnswer: Equatable {
+    /// The copy whose tag was sent still stands.
+    case unchanged
+    case changed(Data, tag: String?)
+}
+
 struct Client: Sendable {
     /// Sends one request. Tests put their own here.
     typealias Transport = @Sendable (URLRequest, _ slow: Bool) async throws -> (Data, URLResponse)
@@ -94,29 +105,56 @@ struct Client: Sendable {
 
     /// `slow` is for work that keeps the server busy for a while before it answers.
     func data(_ method: String, _ path: String, body: (any Encodable)? = nil, slow: Bool = false) async throws -> Data {
+        let (data, response) = try await exchange(method, path, body: body, slow: slow)
+        guard (200..<300).contains(response.status) else { throw problem(response.status, data) }
+        return data
+    }
+
+    /// A page, unless the server says the copy with this tag still stands.
+    func page(_ path: String, tag: String?) async throws -> PageAnswer {
+        let (data, response) = try await exchange("GET", path, tag: tag)
+        if response.status == 304, tag != nil { return .unchanged }
+        guard (200..<300).contains(response.status) else { throw problem(response.status, data) }
+        // Something in front of the server may mark the tag as weak, and it comes in quotes.
+        let new = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")?.replacingOccurrences(of: "W/", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        return .changed(data, tag: new)
+    }
+
+    /// Many pages in one request. Nil when the server is too old to have it.
+    func pages(_ asks: [PagesRequest.Ask]) async throws -> [PagesResult.Page]? {
+        let (data, response) = try await exchange("POST", "/pages", body: PagesRequest(pages: asks), slow: true)
+        if response.status == 404 { return nil }
+        guard (200..<300).contains(response.status) else { throw problem(response.status, data) }
+        return try (Self.decode(data) as PagesResult).pages
+    }
+
+    /// Sends a request and gets whatever the server says.
+    private func exchange(_ method: String, _ path: String, body: (any Encodable)? = nil, slow: Bool = false, tag: String? = nil) async throws -> (Data, URLResponse) {
         guard let url = URL(string: "/api\(path)", relativeTo: server) else { throw Problem(message: "That address isn’t valid.") }
         var r = URLRequest(url: url)
         r.httpMethod = method
         // A request has a limit of its own, 60 seconds unless it says otherwise.
         r.timeoutInterval = Self.session(slow: slow).configuration.timeoutIntervalForRequest
         if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let tag { r.setValue("\"\(tag)\"", forHTTPHeaderField: "If-None-Match") }
         if let body {
             r.httpBody = try JSONEncoder().encode(body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let data: Data, response: URLResponse
-        do { (data, response) = try await transport(r, slow) } catch {
+        do { return try await transport(r, slow) } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             if slow, (error as? URLError)?.code == .timedOut { throw Problem(kind: .offline, message: "Your server is taking a long time to answer. It may still finish, so look again in a few minutes.") }
             throw Problem(kind: .offline, message: "Can’t reach your server. \(reachHint(server))")
         }
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if (200..<300).contains(code) { return data }
-        if (300..<400).contains(code) { throw Problem(message: "That address sends you to another one. Enter the final address, as your browser shows it.") }
+    }
+
+    /// What an answer other than success means.
+    private func problem(_ code: Int, _ data: Data) -> Problem {
+        if (300..<400).contains(code) { return Problem(message: "That address sends you to another one. Enter the final address, as your browser shows it.") }
         let message = (try? JSONDecoder().decode(ServerError.self, from: data))?.error
         // Something in front of the server answered for it.
-        if (502...504).contains(code) { throw Problem(kind: .offline, message: message ?? "Your server isn’t answering. Check that it’s on.") }
-        throw Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).")
+        if (502...504).contains(code) { return Problem(kind: .offline, message: message ?? "Your server isn’t answering. Check that it’s on.") }
+        return Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).")
     }
 
     /// A page of the web app, such as /settings.
@@ -147,27 +185,42 @@ struct Client: Sendable {
 struct Saved: Sendable {
     let folder: URL
 
-    private func file(_ path: String) -> URL {
-        folder.appendingPathComponent(path.map { $0.isLetter || $0.isNumber ? String($0) : "_" }.joined() + ".json")
+    private func file(_ path: String, _ ending: String = "json") -> URL {
+        folder.appendingPathComponent(path.map { $0.isLetter || $0.isNumber ? String($0) : "_" }.joined() + ".\(ending)")
     }
-    func read(_ path: String) -> (data: Data, at: Date)? {
+    /// `at` is when the copy was last known to be right, and `tag` is the server's fingerprint of it.
+    func read(_ path: String) -> (data: Data, at: Date, tag: String?)? {
         let f = file(path)
         guard let data = try? Data(contentsOf: f), let at = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.modificationDate] as? Date else { return nil }
-        return (data, at)
+        return (data, at, try? String(contentsOf: file(path, "tag"), encoding: .utf8))
     }
-    func write(_ path: String, _ data: Data) {
-        var dir = folder
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    func write(_ path: String, _ data: Data, tag: String? = nil) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         #if os(iOS)
-        // Encrypted while the phone is locked, and left out of iCloud backups.
-        try? data.write(to: file(path), options: [.atomic, .completeFileProtection])
-        var v = URLResourceValues()
+        // Left out of iCloud backups.
+        var dir = folder, v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? dir.setResourceValues(v)
-        #else
-        _ = dir; dir = folder
-        try? data.write(to: file(path), options: .atomic)
         #endif
+        // The old tag goes first and the new one comes last, so stopping part way never pairs old figures with a new tag.
+        try? FileManager.default.removeItem(at: file(path, "tag"))
+        guard put(data, file(path)) else { return }
+        if let tag { _ = put(Data(tag.utf8), file(path, "tag")) }
+    }
+    private func put(_ data: Data, _ url: URL) -> Bool {
+        #if os(iOS)
+        // Encrypted while the phone is locked.
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #else
+        let options: Data.WritingOptions = .atomic
+        #endif
+        return (try? data.write(to: url, options: options)) != nil
+    }
+    /// The server says this copy is still right, as of now.
+    func confirm(_ path: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file(path).path) }
+    func remove(_ path: String) {
+        try? FileManager.default.removeItem(at: file(path, "tag"))
+        try? FileManager.default.removeItem(at: file(path))
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
 

@@ -37,18 +37,23 @@ struct Loaded<T: Decodable, Content: View>: View {
     @ViewBuilder let content: (T) -> Content
     /// For a screen that needs the data outside its list, such as in a toolbar.
     var onLoad: ((T) -> Void)? = nil
+    /// For a screen with a choice of what to load: true when what's shown is what was chosen, false when the choice should go back.
+    var onSettled: ((Bool) -> Void)? = nil
     @Environment(Session.self) private var session
     @State private var loader = Loader<T>()
 
     private struct Key: Hashable { let path: String; let version: Int }
 
     var body: some View {
+        // Rows are built later, so reading this here makes sure the whole list redraws when amounts are hidden or shown.
+        let _ = Privacy.shared.isHidden
         List {
             if case .behind(let e, let savedAt) = loader.status {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e)
+                            if let missed = loader.missedNote { Text(missed) }
                             if let d = savedAt { Text(Saved.note(at: d)).foregroundStyle(.secondary) }
                         }.font(.subheadline)
                     } icon: { Image(systemName: "wifi.exclamationmark") }
@@ -74,7 +79,7 @@ struct Loaded<T: Decodable, Content: View>: View {
     }
 
     private func load() async {
-        await loader.load(path, session)
+        await loader.load(path, session) { onSettled?($0) }
         if let v = loader.value { onLoad?(v) }
     }
 }

@@ -5,6 +5,8 @@ struct AccountView: View {
     @Environment(Session.self) private var session
     /// Nil until one is picked, which leaves the choice to the server.
     @State private var range: String?
+    /// The last range that could be shown.
+    @State private var shownRange: String?
     @State private var adding = false
     @State private var closing = false
     @State private var editing: AccountDetail.Balance?
@@ -66,9 +68,12 @@ struct AccountView: View {
                     }
                 } header: { Text("Transactions") } footer: { if let footer = d.transactionsFooter { Text(footer) } }
             }
+        } onSettled: { [range] ok in
+            if ok { shownRange = range } else { self.range = shownRange }
         }
         .navigationTitle(account.name)
         .navigationBarTitleDisplayMode(.inline)
+        .hideAmountsButton()
         .sheet(isPresented: $adding) { BalanceView(account: account, old: nil).lockable() }
         .sheet(item: $editing) { BalanceView(account: account, old: $0).lockable() }
         .confirmationDialog("Delete this balance?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
@@ -140,7 +145,7 @@ private struct BalanceView: View {
                 Section {
                     HStack {
                         Text("$").foregroundStyle(.secondary)
-                        TextField(form.fieldLabel, text: $form.text).keyboardType(.decimalPad).focused($focused)
+                        TextField(form.fieldLabel, text: $form.text).keyboardType(.decimalPad).focused($focused).hiddenFigure(form.text, isFocused: focused)
                         if let sign = account.signLabel {
                             Button(sign, systemImage: "plus.forwardslash.minus") { form.flip() }.labelStyle(.iconOnly).buttonStyle(.borderless)
                         }
