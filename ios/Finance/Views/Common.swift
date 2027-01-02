@@ -46,12 +46,12 @@ struct Loaded<T: Decodable, Content: View>: View {
         // Rows are built later, so reading this here makes sure the whole list redraws when amounts are hidden or shown.
         let _ = Privacy.shared.isHidden
         List {
-            if let e = loader.error, loader.value != nil {
+            if case .behind(let e, let savedAt) = loader.status {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e)
-                            if let d = loader.savedAt { Text(Saved.note(at: d)).foregroundStyle(.secondary) }
+                            if let d = savedAt { Text(Saved.note(at: d)).foregroundStyle(.secondary) }
                         }.font(.subheadline)
                     } icon: { Image(systemName: "wifi.exclamationmark") }
                 }
@@ -59,12 +59,13 @@ struct Loaded<T: Decodable, Content: View>: View {
             if let v = loader.value { content(v) }
         }
         .overlay {
-            if loader.value == nil {
-                if let e = loader.error {
-                    ContentUnavailableView { Label("Can’t show this yet", systemImage: "wifi.exclamationmark") } description: {
-                        Text(e)
-                    } actions: { Button("Try again") { session.refresh() } }
-                } else { ProgressView() }
+            switch loader.status {
+            case .failed(let e):
+                ContentUnavailableView { Label("Can’t show this yet", systemImage: "wifi.exclamationmark") } description: {
+                    Text(e)
+                } actions: { Button("Try again") { session.refresh() } }
+            case .loading: ProgressView()
+            case .fine, .behind: EmptyView()
             }
         }
         .task(id: Key(path: path, version: session.version)) { await load() }
@@ -138,7 +139,7 @@ private struct Lockable: ViewModifier {
     @Environment(Lock.self) private var lock
     @Environment(\.scenePhase) private var phase
     func body(content: Content) -> some View {
-        let covered = lock.isLocked || (lock.isOn && phase != .active)
+        let covered = lock.covers(isActive: phase == .active)
         ZStack {
             // Don't disable or hide the content: a sheet takes that over from the view below it, along with its own Unlock button.
             content
@@ -158,6 +159,6 @@ private struct LockView: View {
                 if lock.isLocked { Button("Unlock") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent) }
             }
         }
-        .task(id: phase) { if phase == .active && lock.isLocked { await lock.unlock() } }
+        .task(id: phase) { await lock.unlockIfNeeded(isActive: phase == .active) }
     }
 }

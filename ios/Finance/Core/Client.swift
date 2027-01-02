@@ -65,18 +65,24 @@ private func isTailscale(_ host: String) -> Bool {
 }
 
 /// Following a redirect could send the sign-in somewhere else, so none are followed.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 }
 
 struct Client: Sendable {
+    /// Sends one request. Tests put their own here.
+    typealias Transport = @Sendable (URLRequest, _ slow: Bool) async throws -> (Data, URLResponse)
+    static let overTheNetwork: Transport = { try await session(slow: $1).data(for: $0) }
+
     let server: URL
     var token: String?
+    var transport: Transport = Client.overTheNetwork
 
     /// No cookies and no URL cache: the token lives in the keychain, and saved figures in `Saved`.
     private static let quick = session(timeout: 15), patient = session(timeout: 120)
+    private static func session(slow: Bool) -> URLSession { slow ? patient : quick }
     private static func session(timeout: TimeInterval) -> URLSession {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
@@ -92,15 +98,14 @@ struct Client: Sendable {
         var r = URLRequest(url: url)
         r.httpMethod = method
         // A request has a limit of its own, 60 seconds unless it says otherwise.
-        let session = slow ? Self.patient : Self.quick
-        r.timeoutInterval = session.configuration.timeoutIntervalForRequest
+        r.timeoutInterval = Self.session(slow: slow).configuration.timeoutIntervalForRequest
         if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             r.httpBody = try JSONEncoder().encode(body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: r) } catch {
+        do { (data, response) = try await transport(r, slow) } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             if slow, (error as? URLError)?.code == .timedOut { throw Problem(kind: .offline, message: "Your server is taking a long time to answer. It may still finish, so look again in a few minutes.") }
             throw Problem(kind: .offline, message: "Can’t reach your server. \(reachHint(server))")
@@ -113,6 +118,9 @@ struct Client: Sendable {
         if (502...504).contains(code) { throw Problem(kind: .offline, message: message ?? "Your server isn’t answering. Check that it’s on.") }
         throw Problem(kind: code == 401 ? .signedOut : .other, message: message ?? "The server answered \(code).")
     }
+
+    /// A page of the web app, such as /settings.
+    func web(_ page: String) -> URL? { URL(string: "/#\(page)", relativeTo: server)?.absoluteURL }
 
     func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable)? = nil) async throws -> T {
         try Self.decode(try await data(method, path, body: body))
