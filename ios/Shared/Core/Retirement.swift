@@ -70,7 +70,11 @@ struct RetirementPage: Decodable {
     var rate: String { rateLabel(input.growth) }
 }
 
-func rateLabel(_ x: Double) -> String { percent(x, digits: (x * 1000).rounded().truncatingRemainder(dividingBy: 10) == 0 ? 0 : 1) }
+/// With as many digits as it needs, up to two.
+func rateLabel(_ x: Double) -> String {
+    let n = (x * 10_000).rounded()
+    return percent(x, digits: n.truncatingRemainder(dividingBy: 100) == 0 ? 0 : n.truncatingRemainder(dividingBy: 10) == 0 ? 1 : 2)
+}
 
 /// The age a goal is reached, in words.
 func when(_ age: Int?, now: Int) -> String { age.map { $0 <= now ? "Now" : "Age \($0)" } ?? "Not by 100" }

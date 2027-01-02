@@ -18,6 +18,8 @@ final class Session {
     private(set) var version = 0
     /// What's typed in Update balances, so going back doesn't lose it. It's only in memory, and ends with the sign-in.
     var checkin = CheckinDraft()
+    /// The same for the retirement page.
+    var retirement = RetirementDraft()
     let saved: Saved
     /// Loads the other pages before they're asked for.
     let ahead = Ahead()
@@ -84,6 +86,7 @@ final class Session {
         ahead.reset()
         saved.clear()
         checkin = CheckinDraft()
+        retirement = RetirementDraft()
         client?.token = nil
         self.notice = notice
     }

@@ -68,7 +68,8 @@ struct ConfirmButton: View {
                     Task { do { try await action() } catch is CancellationError {} catch { self.error = error.localizedDescription } }
                 }
             } message: { if let note { Text(note) } }
-            .alert("That didn’t work", isPresented: .init(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            // On a view of its own, because one view shows only one of the two.
+            .background { Color.clear.alert("That didn’t work", isPresented: .init(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") } }
     }
 }
 
@@ -115,4 +116,53 @@ struct KindPicker: View {
             }
         }
     }
+}
+
+/// A box for a number that takes effect as it's typed. It keeps what isn't a number yet, and goes back to the last good one when you leave it.
+struct NumberField: View {
+    let label: String
+    let box: NumberBox
+    @Binding var value: Double?
+    var prompt = ""
+    var showsLabel = true
+    /// Amounts on the cash plan and projects are never hidden.
+    var hides = true
+    @State private var text = ""
+    /// What the text stands for, so a value changed from elsewhere is told from one typed here.
+    @State private var typed: Double?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if showsLabel { LabeledContent(label) { field.frame(maxWidth: 130) } } else { field }
+    }
+    private var field: some View {
+        let bad = focused && !text.isEmpty && box.read(text) == .bad
+        return TextField(label, text: $text, prompt: Text(prompt))
+            .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit()
+            .foregroundStyle(bad ? Color.down : .primary)
+            .help(bad ? "Not used until it’s a valid number" : "")
+            .focused($focused)
+            .hiddenFigure(box.isMoney && hides ? text : "", isFocused: focused)
+            .onAppear { show() }
+            .onChange(of: value) { if value != typed || !focused { show() } }
+            .onChange(of: focused) { show() }
+            .onChange(of: text) { read() }
+    }
+    private func show() {
+        typed = value
+        text = focused ? box.text(value) : box.shown(value)
+    }
+    private func read() {
+        guard focused else { return }
+        switch box.read(text) {
+        case .value(let n): typed = n; if value != n { value = n }
+        case .empty: typed = nil; if value != nil { value = nil }
+        case .bad: break
+        }
+    }
+}
+
+extension Binding where Value == Double {
+    /// For a box that's never empty.
+    var some: Binding<Double?> { Binding<Double?>(get: { wrappedValue }, set: { if let n = $0 { wrappedValue = n } }) }
 }

@@ -150,6 +150,7 @@ final class RealServerTests: XCTestCase {
         try await loadAhead(c, today: today)
         try await editAccounts(c, home: home.id, today: now)
         try await editHoldings(c)
+        try await editRetirement(c)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
@@ -249,6 +250,47 @@ final class RealServerTests: XCTestCase {
         try await change(c, try XCTUnwrap(try amounts.request()))
         h = try await made()
         XCTAssertNil(h)
+    }
+
+    /// What the Mac app's retirement and settings screens send. The server needs every figure back, so a missing one shows here.
+    private func editRetirement(_ c: Client) async throws {
+        var d: RetirementDesk = try await c.send("GET", "/retirement")
+        XCTAssertTrue(d.started)
+        let was = d.input, file = try await c.data("GET", ServerFile.retirement.path)
+        var i = d.input
+        i.age += 1; i.payoff = true; i.costs.append(.init(name: "Roof", cents: 2_000_000))
+        let tried: RetirementLook = try await c.send("POST", "/retirement/try", body: RetirementChange.save(i))
+        XCTAssertEqual(tried.result?.target, i.age)
+        XCTAssertNotNil(tried.bridgeNote)
+        XCTAssertNotNil(tried.savedNote)
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, was)
+        let _: Done = try await c.send("PUT", "/retirement", body: RetirementChange.save(i))
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, i)
+        try await change(c, try RetirementChange.file(file))
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, was)
+        for on in [false, true] {
+            try await change(c, RetirementChange.track(on))
+            d = try await c.send("GET", "/retirement")
+            XCTAssertEqual(d.look.track != nil, on)
+            XCTAssertEqual(d.look.terms != nil, on)
+        }
+
+        var s: ServerSettings = try await c.send("GET", "/settings")
+        XCTAssertNil(s.plansNote)
+        let born = try XCTUnwrap(s.birthYear)
+        try await change(c, try RetirementChange.birthYear("1970"))
+        s = try await c.send("GET", "/settings")
+        XCTAssertEqual(s.birthYear, 1970)
+        try await change(c, try RetirementChange.birthYear(String(born)))
+        let b: Backups = try await c.send("GET", "/backups")
+        XCTAssertFalse(b.failed)
+        for f in [ServerFile.backup] + b.copies.prefix(1).map({ .copy($0.name) }) {
+            let copy = try await c.data("GET", f.path, slow: true)
+            XCTAssertEqual(String(decoding: copy.prefix(15), as: UTF8.self), "SQLite format 3")
+        }
     }
 
     /// The load-ahead against the real server, through a session of its own.
