@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct CashView: View {
@@ -51,43 +50,16 @@ private struct CashCard: View {
     let y: CashPage.Year
     @State private var picked: Date?
 
-    private struct Point: Identifiable { let id: Int; let date: Date; let value: Double }
-
-    private var points: [Point] { y.balances.enumerated().map { Point(id: $0.offset, date: $0.element.date, value: $0.element.cents.dollars) } }
-
     var body: some View {
-        let points = points, low = y.lowest, cushion = d.settings.cushion, main = Color.main
-        let first = Day.date("\(y.year)-01-01")!, last = Day.date("\(y.year)-12-31")!
         let headline = y.headline(picked: picked)
 
         Group {
             Hero(title: headline.title, amount: PlanMoney.whole(headline.cents))
             Text(headline.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
-        Chart {
-            if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
-            ForEach(points) { p in
-                AreaMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd)
-                    .foregroundStyle(.linearGradient(colors: [main.opacity(0.32), main.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-            }
-            ForEach(points) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd).foregroundStyle(main).lineStyle(.init(lineWidth: 2)) }
-            if let x = Day.date(low.date) { PointMark(x: .value("Date", x), y: .value("Balance", low.cents.dollars)).foregroundStyle(Color.c2).symbolSize(80) }
-            if let picked { RuleMark(x: .value("Date", picked)).foregroundStyle(.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 1)) }
-        }
-        .chartXScale(domain: first...last)
-        .chartXAxis { AxisMarks(values: .stride(by: .month, count: 2)) { _ in AxisGridLine(); AxisValueLabel(format: .dateTime.month(.abbreviated)) } }
-        .scrubbing($picked)
-        .moneyAxis(alwaysShown: true)
-        .frame(height: 210)
-        .accessibilityLabel(y.spoken)
+        CashChart(y: y, cushion: d.settings.cushion, picked: $picked)
 
-        ForEach(Array(d.notes(y).enumerated()), id: \.offset) { _, n in note(n, main) }
-    }
-
-    private func note(_ n: CashPage.Note, _ main: Color) -> some View {
-        let image = n.kind == .bad ? "exclamationmark.triangle.fill" : n.kind == .good ? "checkmark.circle.fill" : "flag.fill"
-        let color: Color = n.kind == .bad ? .down : n.kind == .good ? .up : main
-        return Label { Text(n.text) } icon: { Image(systemName: image).foregroundStyle(color) }.font(.subheadline)
+        ForEach(Array(d.notes(y).enumerated()), id: \.offset) { _, n in CashNoteLabel(n) }
     }
 }
 
@@ -100,14 +72,7 @@ private struct CashRow: View {
     var body: some View {
         let spend = Look.shared.color.spend, fill = spend.main.opacity(scheme == .dark ? 0.18 : 0.08)
         HStack(alignment: .firstTextBaseline) {
-            // Rows without an icon keep its space, so the names line up.
-            Image(systemName: r.symbol ?? "minus").font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(r.isOut ? spend.tint : r.isIn ? Color.up : .secondary)
-                .frame(width: 28, height: 28)
-                .background { Circle().fill(r.isOut ? fill : r.isIn ? Color.moneyIn : Color.secondary.opacity(0.12)) }
-                .opacity(r.symbol == nil ? 0 : 1)
-                .padding(.trailing, 4)
-                .accessibilityHidden(true)
+            CashIcon(r: r).padding(.trailing, 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.name)
                 Text(r.subtitle).font(.footnote).foregroundStyle(.secondary)
@@ -129,12 +94,6 @@ private struct CashRow: View {
         .listRowBackground(r.isCheck || r.isLoanCheck ? Color.realBalance : nil)
         .accessibilityElement(children: .combine)
     }
-}
-
-private extension Color {
-    // The web app's soft green, behind a real balance and the money in icon.
-    static let realBalance = Color(0xE9F7EC, 0x14301A)
-    static let moneyIn = realBalance
 }
 
 private struct EnterBalanceView: View {

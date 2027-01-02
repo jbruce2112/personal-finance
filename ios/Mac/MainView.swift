@@ -69,6 +69,8 @@ struct MainView: View {
         case .account(let id): AccountPage(id: id) { go(.overview) }.id(id)
         case .holdings: HoldingsPage(go: go)
         case .retirement: RetirementDeskPage()
+        case .cash: CashDeskPage(go: go)
+        case .projects: ProjectsDeskPage(go: go)
         case .checkin: CheckinPage(go: go)
         case .changes: ChangesPage(go: go)
         default:

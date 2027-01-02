@@ -151,6 +151,7 @@ final class RealServerTests: XCTestCase {
         try await editAccounts(c, home: home.id, today: now)
         try await editHoldings(c)
         try await editRetirement(c)
+        try await editCash(c)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
@@ -291,6 +292,91 @@ final class RealServerTests: XCTestCase {
             let copy = try await c.data("GET", f.path, slow: true)
             XCTAssertEqual(String(decoding: copy.prefix(15), as: UTF8.self), "SQLite format 3")
         }
+    }
+
+    /// What the Mac app's cash plan and projects send.
+    private func editCash(_ c: Client) async throws {
+        func desk(_ path: String = "/cash") async throws -> CashDesk { try await c.send("GET", path) }
+        var d = try await desk()
+        let file = try await c.data("GET", ServerFile.cashPlan.path), year = d.thisYear, count = d.events.count
+
+        // Two months of an event, tried first.
+        var f = EventForm(d, year: year)
+        f.name = "Made-up bill"; f.amountText = "20"; f.months = "2"
+        let tried: CashTry = try await c.send("POST", "/cash/try", body: f.trial())
+        XCTAssertEqual(tried.event?.cents, -2000)
+        XCTAssertNotNil(tried.note(f))
+        try await change(c, try f.request())
+        d = try await desk()
+        XCTAssertEqual(d.events.count, count + 2)
+        let e = try XCTUnwrap(d.events.first { $0.name == "Made-up bill" }), to = "\(year)-12-20"
+        try await change(c, CashChange.move(e.id, to: to))
+        d = try await desk()
+        var old = EventForm(d, year: year, event: d.events.first { $0.id == e.id })
+        XCTAssertEqual(old.old?.date, to)
+        XCTAssertNotNil(d.page.years.first { $0.year == year }?.rows.first { $0.id == e.id })
+        old.tab = .vest; old.symbol = "ACME"; old.shares = "3"; old.keep = "60"
+        try await change(c, try old.request())
+        d = try await desk()
+        let vest = try XCTUnwrap(d.events.first { $0.id == e.id })
+        XCTAssertEqual(vest.shares, 3)
+        try await change(c, CashChange.delete(vest))
+
+        // The loan and the settings go back whole, so nothing that wasn't changed is lost.
+        let loan = try XCTUnwrap(d.settings.loan)
+        let again: CashTry = try await c.send("POST", "/cash/try", body: PlanLoanForm(loan).trial())
+        XCTAssertNotNil(again.payoffNote)
+        try await change(c, try PlanLoanForm(loan).request())
+        var s = PlanSettingsForm(d, year: year)
+        let years = d.settings.years
+        s.cushion = "123"; s.fund = d.follow.funds.first?.id
+        try await change(c, try s.request())
+        d = try await desk()
+        XCTAssertEqual(d.settings.loan, loan)
+        XCTAssertEqual(d.settings.cushion, 12300)
+        XCTAssertNotNil(d.followsNote)
+        for (y, setup) in years where y != String(year) { XCTAssertEqual(d.settings.years[y], setup) }
+        s = PlanSettingsForm(d, year: year)
+        s.fund = nil
+        try await change(c, try s.request())
+
+        try await change(c, try CashChange.check(on: try XCTUnwrap(Day.date(d.page.today)), loan: false, "5,000"))
+        d = try await desk()
+        let check = try XCTUnwrap(d.checks.last)
+        XCTAssertEqual(check.cents, 500_000)
+        XCTAssertNotNil(d.soFar(year))
+        try await change(c, CashChange.delete(check))
+        try await change(c, try CashChange.price("ACME", "99.5"))
+        d = try await desk(CashDesk.path(drop: 30))
+        XCTAssertEqual(d.stocks.first?.price, 99.5)
+
+        let last = d.lastYear
+        try await change(c, CashChange.addYear(after: last))
+        d = try await desk()
+        XCTAssertEqual(d.lastYear, last + 1)
+        try await change(c, CashChange.removeYear(last + 1))
+
+        var p = ProjectForm()
+        p.name = "Made-up shed"
+        XCTAssertTrue(p.paste("Wood\t100\nRoof\t50.25"))
+        try await change(c, try p.request())
+        func shed() async throws -> Project? { (try await c.send("GET", "/projects") as ProjectsPage).projects.first { $0.name == "Made-up shed" } }
+        let made = try await shed()
+        XCTAssertEqual(made?.cents, 15025)
+        var q = ProjectForm(made)
+        q.lines[0].done = true
+        try await change(c, try q.request())
+        let now = try await shed()
+        XCTAssertEqual(now?.items.map(\.done), [true, false])
+        try await change(c, try XCTUnwrap(now).delete)
+        let gone = try await shed()
+        XCTAssertNil(gone)
+
+        try await change(c, CashChange.removeLoan)
+        try await change(c, try CashPlanFile(file).load(replace: true))
+        d = try await desk()
+        XCTAssertEqual(d.events.count, count)
+        XCTAssertEqual(d.settings.loan, loan)
     }
 
     /// The load-ahead against the real server, through a session of its own.

@@ -82,6 +82,8 @@ struct AmountField: View {
     var showsLabel = true
     /// What's counted, when that isn't dollars.
     var unit = "$"
+    /// Amounts on the cash plan and projects are never hidden.
+    var hides = true
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -93,7 +95,7 @@ struct AmountField: View {
             TextField(label, text: $text, prompt: Text(prompt))
                 .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading).monospacedDigit()
                 .focused($focused)
-                .hiddenFigure(text, isFocused: focused)
+                .hiddenFigure(hides ? text : "", isFocused: focused)
         }
         .frame(maxWidth: showsLabel ? 190 : .infinity)
     }
