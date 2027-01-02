@@ -63,11 +63,11 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff').header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
-    const path = req.url.split('?')[0];
-    if (path.startsWith('/api/')) {
-      reply.header('cache-control', 'no-store');
-      if (!OPEN.has(path) && !authed(req)) throw new HttpError(401, 'Please sign in.');
-    }
+    // Decided by the route that will answer. '/*' is the web app's own files, and an unknown address has no route.
+    const route = req.routeOptions.url;
+    if (route === undefined || route === '/*') return;
+    reply.header('cache-control', 'no-store');
+    if (!OPEN.has(route) && !authed(req)) throw new HttpError(401, 'Please sign in.');
   });
   // Before the compression below.
   pageRoutes(app);
