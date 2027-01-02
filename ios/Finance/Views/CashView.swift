@@ -41,6 +41,7 @@ struct CashView: View {
             }
         }
         .navigationTitle("Cash plan")
+        .tabButtons(hidesAmounts: false)
         .sheet(item: $entering) { EnterBalanceView(y: $0).lockable() }
     }
 }

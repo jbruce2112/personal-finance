@@ -38,7 +38,7 @@ struct HoldingsView: View {
             }
         }
         .navigationTitle("Investments")
-        .hideAmountsButton()
+        .tabButtons()
         .navigationDestination(for: Account.self) { AccountView(account: $0) }
     }
 

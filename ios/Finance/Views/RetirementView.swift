@@ -40,7 +40,7 @@ struct RetirementView: View {
             }
         }
         .navigationTitle("Retirement")
-        .hideAmountsButton()
+        .tabButtons()
     }
 
     @ViewBuilder private func pace(_ t: RetirementPage.Track, _ d: RetirementPage) -> some View {
