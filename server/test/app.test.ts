@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -30,6 +33,33 @@ describe('sign in', () => {
     expect((await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'wrong' } })).statusCode).toBe(401);
     const ok = await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'long enough' } });
     expect(ok.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Strict/);
+  });
+  it('asks for the password on every route that isn’t open, and gives out the web page without it', async () => {
+    const webDir = mkdtempSync(join(tmpdir(), 'pf-web-'));
+    writeFileSync(join(webDir, 'index.html'), '<title>Finances</title>');
+    const web = buildApp({ db, webDir });
+    await web.ready();
+    const open = ['/api/session', '/api/setup', '/api/login', '/api/health'], path: string[] = [];
+    let checked = 0;
+    // The route list is a tree, and each line adds to the one it hangs from.
+    for (const line of web.printRoutes({ commonPrefix: false }).split('\n')) {
+      const m = /^([│ ]*)[├└]── (\S+) \((.+)\)$/.exec(line);
+      if (!m) continue;
+      const depth = m[1].length / 4, route = (path[depth - 1] ?? '') + m[2];
+      path[depth] = route;
+      if (route === '*' || open.includes(route)) continue;
+      for (const method of m[3].split(', ')) {
+        const r = await web.inject({ method: method as 'GET', url: route.replace(/:\w+/g, '1') });
+        expect(r.statusCode, `${method} ${route}`).toBe(401);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(60);
+    expect((await web.inject({ url: '/api/session' })).json()).toEqual({ setup: false, authed: false });
+    expect((await web.inject({ url: '/api/health' })).statusCode).toBe(200);
+    for (const url of ['/', '/index.html', '/retirement']) expect((await web.inject({ url })).body, url).toContain('Finances');
+    expect((await web.inject({ url: '/api/nothing' })).statusCode).toBe(404);
+    rmSync(webDir, { recursive: true });
   });
   it('slows down guessing', async () => {
     for (let i = 0; i < 8; i++) await app.inject({ method: 'POST', url: '/api/login', payload: { password: 'x' } });
