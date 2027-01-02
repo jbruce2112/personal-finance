@@ -3,6 +3,8 @@ enum AppColor: String, CaseIterable, Identifiable {
     case blue, teal, green, purple, pink
     var id: Self { self }
     var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    /// For money going out. Green and teal would look like money coming in, so there it's blue.
+    var spend: AppColor { self == .green || self == .teal ? .blue : self }
 }
 
 struct ColorChoice: Codable {

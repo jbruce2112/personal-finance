@@ -2,11 +2,10 @@ import SwiftUI
 
 @main
 struct FinanceApp: App {
-    @State private var session = Session()
-    @State private var lock = Lock()
+    @State private var session = Session(tokens: Keychain(), defaults: .standard, saved: Saved(folder: URL.applicationSupportDirectory.appending(path: "saved")))
+    @State private var lock = Lock(defaults: .standard, prompt: Device.unlock, putAwayKeyboard: Device.putAwayKeyboard)
     @Environment(\.scenePhase) private var phase
-    /// Screens load by themselves when they open, so they only need to load again after time away.
-    @State private var wasAway = false
+    @State private var away = TimeAway()
 
     var body: some Scene {
         WindowGroup {
@@ -16,8 +15,8 @@ struct FinanceApp: App {
             .environment(session)
             .environment(lock)
             .onChange(of: phase) { _, now in
-                if now == .background { lock.lock(); wasAway = true }
-                if now == .active && wasAway { wasAway = false; session.refresh() }
+                if now == .background { lock.lock() }
+                if away.reloads(isActive: now == .active, isBackground: now == .background) { session.refresh() }
             }
         }
     }
