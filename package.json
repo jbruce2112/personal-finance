@@ -1,5 +1,6 @@
 {
   "name": "personal-finance",
+  "version": "1.0.0",
   "private": true,
   "workspaces": ["server", "web"],
   "engines": { "node": ">=22" },
