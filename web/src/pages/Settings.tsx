@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, type Color, COLORS, day, dropKept, showColor, useApi } from '../lib';
+import { api, type AppIcon, type Color, COLORS, day, dropKept, ICONS, savedIcon, showColor, showIcon, useApi } from '../lib';
 import { Card, Field, Form, LoadError, Notice } from '../ui';
 
 /** This page's own version, set when it was built. */
@@ -16,6 +16,7 @@ function Inner({ s, reload }: any) {
   return (
     <>
       <Colors now={s.color} />
+      <Icons />
       <Card title="Birth year"><Form submit="Save" onSubmit={async () => { await api('/settings', 'PUT', { birthYear: born ? Number(born) : null }); setSaved(true); }}>
         <Field label="Year you were born" hint="Optional. The Retirement page works in ages, so it needs this."><input type="number" min={1900} max={new Date().getFullYear()} value={born} onChange={(e) => { setBorn(e.target.value); setSaved(false); }} /></Field>{saved && <Notice tone="good">Saved.</Notice>}</Form></Card>
       <Card title="Automatic prices"><label className="check"><input type="checkbox" checked={s.quotes} onChange={(e) => quotes(e.target.checked)} /> Look up prices every 6 hours</label>
@@ -45,6 +46,17 @@ function Colors({ now }: { now: Color }) {
       <fieldset className="colors"><legend className="sr">Color</legend>{(Object.keys(COLORS) as Color[]).map((c) => <label key={c}>
         <input className="sr" type="radio" name="color" checked={c === color} onChange={() => pick(c)} /><i data-color={c} aria-hidden="true">{c === color && '✓'}</i>{COLORS[c]}</label>)}</fieldset>
       <p className="muted">For buttons, links and charts, here and in the iPhone app. Colors that tell things apart, like the account groups, stay the same.</p>{err && <Notice tone="bad">{err}</Notice>}
+    </Card>
+  );
+}
+
+function Icons() {
+  const [icon, setIcon] = useState(savedIcon);
+  return (
+    <Card title="Icon">
+      <fieldset className="colors icons"><legend className="sr">Icon</legend>{(Object.keys(ICONS) as AppIcon[]).map((i) => <label key={i}>
+        <input className="sr" type="radio" name="icon" checked={i === icon} onChange={() => { setIcon(i); showIcon(i); }} /><img src={`/icons/${i}.svg`} alt="" width="60" height="60" />{ICONS[i]}</label>)}</fieldset>
+      <p className="muted">For this browser’s tab only. The iPhone and Mac apps each have their own choice in their settings.</p>
     </Card>
   );
 }

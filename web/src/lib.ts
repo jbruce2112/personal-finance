@@ -122,4 +122,17 @@ export function showColor(c?: string | null) {
   document.documentElement.dataset.color = c;
   try { localStorage.setItem('color', c); } catch { /* Storage can be turned off. */ }
 }
+/** The icons to choose from in Settings: pictures in public/icons, and the names AppIcon.swift has. The first is the standard one. */
+export const ICONS = { 'cairn-squirrel': 'Squirrel on the cairn', 'full-cheeks': 'Full cheeks', 'sound-asleep': 'Sound asleep', headfirst: 'Headfirst', lookout: 'Lookout', 'on-the-move': 'On the move', rower: 'Rower', dock: 'Dock', 'cairn-bird': 'Bird on the cairn' };
+export type AppIcon = keyof typeof ICONS;
+export function savedIcon(): AppIcon {
+  let i: string | null = null;
+  try { i = localStorage.getItem('icon'); } catch { /* Storage can be turned off. */ }
+  return i && Object.hasOwn(ICONS, i) ? i as AppIcon : 'cairn-squirrel';
+}
+/** Sets the browser tab's icon. The standard one has a closer view there, icon.svg, because the whole scene is too small to read. */
+export function showIcon(i: AppIcon) {
+  document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href = i === 'cairn-squirrel' ? '/icon.svg' : `/icons/${i}.svg`;
+  try { localStorage.setItem('icon', i); } catch { /* Storage can be turned off. */ }
+}
 export const savedColor = () => { try { return localStorage.getItem('color'); } catch { return null; } };

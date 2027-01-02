@@ -148,6 +148,10 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 - **Deleting a project** removes its event from the cash plan. Savings targets keep its last name and cost.
 - **Files.** A cash plan file holds the projects and their lines.
 
+## App icon
+
+**Settings** has nine app icons to choose from. Each device keeps its own choice: the iPhone app changes its Home Screen icon, the Mac app its Dock icon while it’s open, and the web app its browser tab.
+
 ## Versions
 
 **Settings** shows the version, in the web app and in the iPhone app, which also shows the server's. The two are updated separately, so they can differ. The letters and digits after it, such as `1.0 (abc1234)`, are the commit it was built from. They're missing from a build that wasn't given one:

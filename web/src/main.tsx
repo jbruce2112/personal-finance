@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, maskAmounts, savedColor, savedHidden, saveHidden, showColor } from './lib';
+import { api, maskAmounts, savedColor, savedHidden, savedIcon, saveHidden, showColor, showIcon } from './lib';
 import { AccountPage } from './pages/Account';
 import { CashPage } from './pages/Cash';
 import { ChangesPage } from './pages/Changes';
@@ -62,4 +62,5 @@ function App() {
   );
 }
 showColor(savedColor());
+showIcon(savedIcon());
 createRoot(document.getElementById('root')!).render(<App />);
