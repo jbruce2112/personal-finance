@@ -79,7 +79,11 @@ private struct LockView: View {
             Rectangle().fill(.background).ignoresSafeArea()
             VStack(spacing: 20) {
                 Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(.secondary)
-                if lock.isLocked { Button("Unlock") { Task { await lock.unlock() } }.buttonStyle(.borderedProminent) }
+                if lock.isLocked {
+                    // The tint is the text shade, which is pale in dark mode, so the button gets the one made to be filled.
+                    Button { Task { await lock.unlock() } } label: { Text("Unlock").foregroundStyle(.white) }
+                        .buttonStyle(.borderedProminent).tint(Look.shared.color.fill)
+                }
             }
         }
         .task(id: phase) { await lock.unlockIfNeeded(isActive: phase == .active) }

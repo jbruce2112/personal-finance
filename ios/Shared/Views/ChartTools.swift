@@ -79,9 +79,10 @@ struct ChangeLine: View {
         let words = change.words(name: name, owed: owed)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 2) {
-                line(words).font(.subheadline).monospacedDigit().accessibilityLabel(words.spoken)
+                // Always as tall as it needs, or it's cut to one line while the list is open and the "i" jumps.
+                line(words).font(.subheadline).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityLabel(words.spoken)
                 if !change.added.isEmpty {
-                    Button { isOpen.toggle() } label: { Image(systemName: "info.circle").foregroundStyle(.secondary).frame(width: 44, height: 32).contentShape(Rectangle()) }
+                    Button { withAnimation { isOpen.toggle() } } label: { Image(systemName: "info.circle").foregroundStyle(.secondary).frame(width: 44, height: 32).contentShape(Rectangle()) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("New accounts in this change")
                         .accessibilityValue(Overview.Change.listState(isOpen: isOpen))
@@ -93,12 +94,13 @@ struct ChangeLine: View {
                     ForEach(Array(change.added.enumerated()), id: \.offset) { _, a in AmountRow(amount: Money.signed(a.cents), color: .secondary) { Text(a.name) } }
                 }
                 .font(.footnote).foregroundStyle(.secondary)
+                .transition(.opacity)
             }
         }
     }
 
     private func line(_ words: Overview.Change.Words) -> Text {
-        let when = Text(change.when).foregroundStyle(.secondary)
+        let when = Text(change.unbrokenWhen).foregroundStyle(.secondary)
         guard let amount = words.amount else { return Text("\(words.lead)\(when)") }
         return Text("\(words.lead)\(Text(amount).fontWeight(.semibold).foregroundStyle(words.isGood ? Color.up : .down)) \(when)")
     }
