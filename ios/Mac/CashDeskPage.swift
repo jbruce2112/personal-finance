@@ -44,10 +44,10 @@ struct CashDeskPage: View {
             if d.settings.start == nil { StartCard(load: load) } else { plan(d) }
         }
         .task(id: Ask(drop: drop, version: session.version)) { await ask() }
-        .inspector(isPresented: .init(get: { editing != nil && desk != nil }, set: { if !$0 { editing = nil } })) {
+        .sidePanel(isShown: editing != nil && desk != nil, width: 310) {
             if let e = editing, let d = desk {
                 EventEditor(d: d, form: EventForm(d, year: shownYear(d) ?? d.thisYear, event: e.event, fill: e.fill)) { editing = nil }
-                    .id(e.id).inspectorColumnWidth(min: 290, ideal: 310, max: 400)
+                    .id(e.id)
             }
         }
         .sheet(item: $sheet) { s in
@@ -74,12 +74,13 @@ struct CashDeskPage: View {
 
     @ViewBuilder private func plan(_ d: CashDesk) -> some View {
         let shown = drop == 0 ? d : what ?? d, y = year(shown)
-        HStack {
+        let buttons = Group {
             if d.follow.fund != nil { Button("Update Balances") { go(.checkin) }.buttonStyle(.borderedProminent) }
             if d.typesBalances, d.realYear(y?.year) != nil { Button("Enter Real Balance…") { sheet = .real } }
             Button(d.settings.loan == nil ? "Add a Loan…" : "Edit Loan…") { sheet = .loan }
             Button("Plan Settings…") { sheet = .settings }
         }
+        ViewThatFits(in: .horizontal) { HStack { buttons }; VStack(alignment: .leading) { buttons } }
         if let note = d.followsNote { Text(note).foregroundStyle(.secondary) }
         ForEach(d.missingPrices, id: \.key) { s in
             Banner(symbol: "exclamationmark.triangle.fill") {
@@ -89,16 +90,17 @@ struct CashDeskPage: View {
         }
         Card {
             HStack {
-                Picker("Year", selection: .init(get: { y?.year ?? 0 }, set: { picked = $0 })) {
+                let years = Picker("Year", selection: .init(get: { y?.year ?? 0 }, set: { picked = $0 })) {
                     ForEach(d.page.years) { Text(String($0.year)).tag($0.year) }
                     if d.firstYear != d.lastYear { Text("All years").tag(0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }.labelsHidden().fixedSize()
+                ViewThatFits(in: .horizontal) { years.pickerStyle(.segmented); years.pickerStyle(.menu) }
                 Button("Add \(String(d.lastYear + 1))") { addYear(d) }.help("Copies \(String(d.lastYear))’s events, except projects and loan payments")
             }
             if let y { YearTop(d: d, y: y, ghost: drop == 0 || what == nil ? nil : d.page.years.first { $0.year == y.year }) { sheet = .real } } else { AllTop(d: shown) }
             if !d.stocks.isEmpty {
-                Picker(d.whatIfTitle, selection: $drop) { ForEach(CashDesk.drops, id: \.self) { Text(d.dropLabel($0)).tag($0) } }.pickerStyle(.segmented).fixedSize()
+                let what = Picker(d.whatIfTitle, selection: $drop) { ForEach(CashDesk.drops, id: \.self) { Text(d.dropLabel($0)).tag($0) } }.fixedSize()
+                ViewThatFits(in: .horizontal) { what.pickerStyle(.segmented); what.pickerStyle(.menu) }
             }
         }
         if let y {
@@ -244,16 +246,18 @@ private struct YearTop: View {
     var body: some View {
         let h = y.headline(picked: at), cushion = d.settings.cushion
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 24) { hero(h, cushion); Spacer(); stats }
-            VStack(alignment: .leading, spacing: 10) { hero(h, cushion); stats }
+            HStack(alignment: .top, spacing: 24) { hero(h, cushion); Spacer(); HStack(alignment: .top, spacing: 20) { stats } }
+            VStack(alignment: .leading, spacing: 10) { hero(h, cushion); HStack(alignment: .top, spacing: 20) { stats } }
+            VStack(alignment: .leading, spacing: 10) { hero(h, cushion); LazyVGrid(columns: [GridItem(alignment: .leading), GridItem(alignment: .leading)], alignment: .leading, spacing: 10) { stats } }
         }
         CashChart(y: y, cushion: cushion, ghost: ghost, picked: $at, height: 240, every: 1)
-        HStack(spacing: 16) {
+        let keys = Group {
             Key(title: "Running balance", color: .main)
             Key(title: "Lowest point", color: .c2, isDot: true)
             if cushion > 0 { Key(title: "\(PlanMoney.whole(cushion)) cushion", color: .secondary) }
             if ghost != nil { Key(title: "At today’s price", color: .secondary.opacity(0.5)) }
-        }
+        }.fixedSize()
+        ViewThatFits(in: .horizontal) { HStack(spacing: 16) { keys }; VStack(alignment: .leading, spacing: 4) { keys } }
         .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
         ForEach(Array(d.page.notes(y).enumerated()), id: \.offset) { _, n in CashNoteLabel(n) }
         if let off = d.soFar(y.year) { HStack { Text(off); Button("See Each Comparison…", action: compare).buttonStyle(.link) } }
@@ -265,13 +269,11 @@ private struct YearTop: View {
             Text(at.flatMap { a in ghost.map { "\(h.note). At today’s price \(PlanMoney.whole($0.headline(picked: a).cents))" } } ?? h.note).foregroundStyle(.secondary).lineLimit(1)
         }
     }
-    private var stats: some View {
-        HStack(alignment: .top, spacing: 20) {
-            Stat(title: "Starts at", value: PlanMoney.whole(y.start))
-            Stat(title: "Ends at", value: PlanMoney.whole(y.end))
-            Stat(title: "Total money in", value: PlanMoney.whole(y.saved))
-            if let l = d.loanLabel(y) { Stat(title: l.title, value: l.value) }
-        }
+    @ViewBuilder private var stats: some View {
+        Stat(title: "Starts at", value: PlanMoney.whole(y.start))
+        Stat(title: "Ends at", value: PlanMoney.whole(y.end))
+        Stat(title: "Total money in", value: PlanMoney.whole(y.saved))
+        if let l = d.loanLabel(y) { Stat(title: l.title, value: l.value) }
     }
 }
 
@@ -293,7 +295,7 @@ private struct AllTop: View {
                 PointMark(x: .value("Year", String(y.year)), y: .value("Lowest", y.low.cents.dollars)).foregroundStyle(Color.c2).symbolSize(80).accessibilityHidden(true)
             }
             if let y = years.first(where: { $0.target != nil }), let t = y.target {
-                RectangleMark(x: .value("Year", String(y.year)), y: .value("Target", t.cents.dollars), width: .ratio(0.9), height: 1.5).foregroundStyle(.primary)
+                RectangleMark(x: .value("Year", String(y.year)), y: .value("Target", t.cents.dollars), width: .ratio(0.9), height: 1.5).foregroundStyle(Color.primary)
                     .annotation(position: .top, spacing: 3) { Text("\(t.name), \(PlanMoney.whole(t.cents))").font(.caption) }
             }
         }

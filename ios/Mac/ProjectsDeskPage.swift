@@ -68,6 +68,7 @@ struct ProjectSheet: View {
                     AmountField(label: "Cost", text: $form.cost, hides: false)
                     Button("Break It Down") { form.addLine() }
                 } else {
+                    HStack(spacing: 8) { Text("What").padding(.leading, 28); Spacer(); Text("Cost"); Text("Done").frame(width: 34); Color.clear.frame(width: 14, height: 1) }.font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                     VStack(spacing: 8) { ForEach(form.lines) { l in line(l).onGeometryChange(for: CGRect.self) { $0.frame(in: .named("lines")) } action: { frames[l.id] = $0 } } }.coordinateSpace(.named("lines"))
                     HStack { Button("Add a Line") { form.addLine() }; Spacer(); Text("Total"); Text(PlanMoney.whole(form.total)).fontWeight(.semibold).monospacedDigit() }
                 }
@@ -93,7 +94,7 @@ struct ProjectSheet: View {
                 .accessibilityElement().accessibilityLabel("Move \(name), \(n) of \(form.lines.count)").accessibilityAddTraits(.isButton).accessibilityHint("Use the up and down arrow keys")
             TextField("Line \(n)", text: nameOf(l.id), prompt: Text("What")).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
             TextField("Cost of \(name)", text: bind(l.id, \.cost, ""), prompt: Text("Cost")).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit().frame(width: 100)
-            Toggle("\(name) is done", isOn: bind(l.id, \.done, false)).labelsHidden().toggleStyle(.checkbox).help("Done")
+            Toggle("\(name) is done", isOn: bind(l.id, \.done, false)).labelsHidden().toggleStyle(.checkbox).help("Done").frame(width: 34)
             Button("Remove \(name)", systemImage: "minus.circle") { form.remove(l.id) }.labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .background(held == l.id ? Color.main.opacity(0.14) : .clear, in: .rect(cornerRadius: 6))

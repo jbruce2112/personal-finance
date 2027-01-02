@@ -52,8 +52,8 @@ struct RetirementDeskPage: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if let d = desk, changed || error != nil { bar(d, changed) } }
-        .inspector(isPresented: .init(get: { showsInputs && desk?.look.result != nil }, set: { showsInputs = $0 })) {
-            if let d = desk { RetirementInputs(d: d, look: live ?? d.look, input: binding(d)).inspectorColumnWidth(min: 300, ideal: 340, max: 440) }
+        .sidePanel(isShown: showsInputs && desk?.look.result != nil, width: 340) {
+            if let d = desk { RetirementInputs(d: d, look: live ?? d.look, input: binding(d)) }
         }
         .toolbar { if desk?.look.result != nil { ToolbarItem { Button("Figures", systemImage: "sidebar.trailing") { showsInputs.toggle() }.help("Show or hide the figures") } } }
         .task(id: Typed(input: changed ? desk.map { session.retirement.input(over: $0.input) } : nil)) { await tryOut() }

@@ -111,3 +111,14 @@ struct Card<Content: View>: View {
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
     }
 }
+
+extension View {
+    /// A panel on the right of the page, for figures that are changed while looking at it.
+    func sidePanel(isShown: Bool, width: CGFloat, @ViewBuilder panel: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            // No minimum, so a wide page gives way instead of pushing the panel out of the window.
+            frame(minWidth: 0, maxWidth: .infinity).clipped()
+            if isShown { Divider(); panel().frame(width: width) }
+        }
+    }
+}

@@ -23,7 +23,9 @@ struct PlanRows: View {
     @FocusState private var focused: Int?
     @Environment(\.colorScheme) private var scheme
 
+    /// What there's room for. The balance always shows.
     private var isWide: Bool { width > 640 }
+    private var hasLoan: Bool { width > 480 }
     private var target: String? { held.flatMap { y.dropDate($0.row, gap: $0.gap, today: d.page.today) } }
 
     var body: some View {
@@ -50,14 +52,14 @@ struct PlanRows: View {
     private var loan: String? { (y.loanStart ?? 0) == 0 ? nil : d.settings.loan?.name }
 
     private func cells(_ date: AnyView, _ name: AnyView, _ amount: String, _ balance: String, _ side: String?, _ saved: String, _ loan: String?, low: Bool = false, bold: Bool = false, pill: Color? = nil, tint: Color = .primary) -> some View {
-        HStack(spacing: 12) {
-            date.frame(width: 84, alignment: .leading)
+        HStack(spacing: hasLoan ? 12 : 8) {
+            date.frame(width: 80, alignment: .leading)
             name.frame(maxWidth: .infinity, alignment: .leading)
             Text(amount).foregroundStyle(tint).padding(.horizontal, 7).padding(.vertical, 1).background { if let pill { RoundedRectangle(cornerRadius: 7).fill(pill) } }.frame(width: 90, alignment: .trailing)
             Text(balance).fontWeight(bold ? .bold : nil).foregroundStyle(low ? AnyShapeStyle(Color.down) : AnyShapeStyle(.foreground)).frame(width: 88, alignment: .trailing)
-            if let side { Text(side).frame(width: 88, alignment: .trailing) }
+            if let side, hasLoan { Text(side).frame(width: 88, alignment: .trailing) }
             if isWide { Text(saved).frame(width: 96, alignment: .trailing) }
-            if let loan { Text(loan).frame(width: 84, alignment: .trailing) }
+            if let loan, hasLoan { Text(loan).frame(width: 84, alignment: .trailing) }
         }
         .monospacedDigit().lineLimit(1).padding(.horizontal, 8)
     }
@@ -71,7 +73,7 @@ struct PlanRows: View {
             }
             if let note = d.note(r, in: y) { Text(note).font(.caption).foregroundStyle(.secondary).help(note) }
         }
-        let line = cells(AnyView(Text(Day.short(r.date)).padding(.leading, 20)), AnyView(HStack(spacing: 8) { CashIcon(r: r); name }), r.hasAmount ? PlanMoney.signed(r.cents) : "", PlanMoney.whole(r.balance), y.side.map { _ in PlanMoney.whole(r.side) }, PlanMoney.whole(r.saved), loan.map { _ in PlanMoney.whole(r.loan) },
+        let line = cells(AnyView(Text(Day.short(r.date)).padding(.leading, 20)), AnyView(HStack(spacing: 8) { if hasLoan { CashIcon(r: r) }; name }), r.hasAmount ? PlanMoney.signed(r.cents) : "", PlanMoney.whole(r.balance), y.side.map { _ in PlanMoney.whole(r.side) }, PlanMoney.whole(r.saved), loan.map { _ in PlanMoney.whole(r.loan) },
                          low: d.page.isLow(r), bold: isLowest, pill: r.isOut ? spend.main.opacity(scheme == .dark ? 0.18 : 0.08) : nil, tint: r.isOut ? spend.tint : r.isIn ? .up : .primary)
             .padding(.vertical, 5).contentShape(.rect)
         return VStack(spacing: 0) {

@@ -19,12 +19,13 @@ struct CashChart: View {
         let points = points(y), low = y.lowest, main = Color.main
         let first = Day.date("\(y.year)-01-01")!, last = Day.date("\(y.year)-12-31")!
         Chart {
-            if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
+            if cushion > 0 { RuleMark(y: .value("Cushion", cushion.dollars)).foregroundStyle(Color.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4])) }
             if let ghost {
                 ForEach(self.points(ghost)) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value), series: .value("Line", "Today’s price")).interpolationMethod(.stepEnd).foregroundStyle(Color.secondary.opacity(0.5)).lineStyle(.init(lineWidth: 2)) }
             }
             ForEach(points) { p in
-                AreaMark(x: .value("Date", p.date), y: .value("Balance", p.value)).interpolationMethod(.stepEnd)
+                // From zero, because areas for two events on one day would otherwise stand on each other.
+                AreaMark(x: .value("Date", p.date), yStart: .value("Zero", 0), yEnd: .value("Balance", p.value)).interpolationMethod(.stepEnd)
                     .foregroundStyle(.linearGradient(colors: [main.opacity(0.32), main.opacity(0.02)], startPoint: .top, endPoint: .bottom))
             }
             ForEach(points) { p in LineMark(x: .value("Date", p.date), y: .value("Balance", p.value), series: .value("Line", "Balance")).interpolationMethod(.stepEnd).foregroundStyle(main).lineStyle(.init(lineWidth: 2)) }

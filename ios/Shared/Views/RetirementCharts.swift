@@ -38,7 +38,7 @@ struct RetirementChart: View {
     var body: some View {
         let main = Color.main
         Chart {
-            RuleMark(y: .value("Goal", r.need.goal.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
+            RuleMark(y: .value("Goal", r.need.goal.dollars)).foregroundStyle(Color.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
                 .annotation(position: .top, alignment: .leading, spacing: 2) { Text("Goal").font(.caption2).foregroundStyle(.secondary) }
             ForEach(r.shown) { p in
                 LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))

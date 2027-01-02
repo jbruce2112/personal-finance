@@ -22,7 +22,7 @@ struct EventEditor: View {
                             ForEach(form.projects(d)) { Text("\($0.name), \(PlanMoney.whole($0.cents))").tag(Int?.some($0.id)) }
                         }
                         SheetNote("Its cost comes from Projects.")
-                    } else { TextField(form.tab == .amount ? "What for" : "Name", text: $form.name, prompt: Text(form.namePrompt)).focused($focused) }
+                    } else { TextField(form.tab == .amount ? "What for" : "Name", text: $form.name, prompt: form.namePrompt.isEmpty ? nil : Text(form.namePrompt)).focused($focused).accessibilityLabel(form.tab == .amount ? "What for" : "Name") }
                     if form.tab == .amount { Picker("Direction", selection: $form.isOut) { Text("Money in").tag(false); Text("Money out").tag(true) }.pickerStyle(.segmented).labelsHidden() }
                     if form.tab == .loan { Toggle("Includes interest, like a regular payment", isOn: $form.hasInterest) }
                     DatePicker("Date", selection: $form.date, displayedComponents: .date)

@@ -95,6 +95,7 @@ struct AmountField: View {
             TextField(label, text: $text, prompt: Text(prompt))
                 .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading).monospacedDigit()
                 .focused($focused)
+                .accessibilityLabel(label)
                 .hiddenFigure(hides ? text : "", isFocused: focused)
         }
         .frame(maxWidth: showsLabel ? 190 : .infinity)
