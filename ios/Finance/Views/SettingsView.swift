@@ -5,6 +5,8 @@ struct SettingsView: View {
     @Environment(Lock.self) private var lock
     @State private var leaving = false
     @State private var colorError: String?
+    @State private var icon = AppIcon(stored: UIApplication.shared.alternateIconName)
+    @State private var iconError: String?
     @State private var serverVersion: String?
 
     var body: some View {
@@ -30,6 +32,11 @@ struct SettingsView: View {
             } header: { Text("Color") } footer: {
                 if let colorError { Text(colorError).foregroundStyle(Color.down) } else { Text("Changes the web app too.") }
             }
+            Section {
+                IconGrid(chosen: icon, pick: pick)
+            } header: { Text("App icon") } footer: {
+                if let iconError { Text(iconError).foregroundStyle(Color.down) } else { Text("Only on this phone.") }
+            }
             Section("Server") {
                 if let url = session.client?.server {
                     Text(url.absoluteString).textSelection(.enabled)
@@ -47,6 +54,14 @@ struct SettingsView: View {
         .task { serverVersion = await ServerVersion.load(session) }
     }
 
+    private func pick(_ new: AppIcon) {
+        guard new != icon else { return }
+        iconError = nil
+        Task {
+            do { try await UIApplication.shared.setAlternateIconName(new.alternateName) } catch { iconError = error.localizedDescription }
+            icon = AppIcon(stored: UIApplication.shared.alternateIconName)
+        }
+    }
     private func pick(_ c: AppColor) {
         colorError = nil
         Task {

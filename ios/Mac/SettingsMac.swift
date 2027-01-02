@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(Session.self) private var session
     @Environment(Lock.self) private var lock
+    @AppStorage(Device.iconKey) private var icon = AppIcon.standard.rawValue
     @State private var leaving = false
     @State private var colorError: String?
     @State private var serverVersion: String?
@@ -20,6 +21,9 @@ struct SettingsView: View {
                 } footer: {
                     if let colorError { Text(colorError).foregroundStyle(Color.down) } else { Text("Changes the web app too.").foregroundStyle(.secondary) }
                 }
+                Section {
+                    IconGrid(chosen: AppIcon(stored: icon)) { icon = $0.rawValue; Device.showIcon() }
+                } header: { Text("App icon") } footer: { Text("Only on this Mac, and only while the app is open. The Dock shows the standard icon when it’s closed.").foregroundStyle(.secondary) }
                 Section {
                     Toggle("Lock with Touch ID", isOn: .init(get: { lock.isOn }, set: { on in Task { await lock.set(on) } }))
                 } footer: { Text("Asks each time you open the app, and after the Mac or its display sleeps. Your Mac’s password works too.").foregroundStyle(.secondary) }

@@ -25,6 +25,7 @@ struct FinanceMacApp: App {
                 .environment(lock)
                 .environment(sleep)
                 .environment(desk)
+                .onAppear { Device.showIcon() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.refresh() }
         }
         .defaultSize(width: 1150, height: 780)
