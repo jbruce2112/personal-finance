@@ -20,6 +20,8 @@ final class Session {
     var checkin = CheckinDraft()
     /// The same for the retirement page.
     var retirement = RetirementDraft()
+    /// Files being imported, kept while someone looks at another page.
+    private(set) var importer = Importer()
     let saved: Saved
     /// Loads the other pages before they're asked for.
     let ahead = Ahead()
@@ -87,6 +89,7 @@ final class Session {
         saved.clear()
         checkin = CheckinDraft()
         retirement = RetirementDraft()
+        importer = Importer()
         client?.token = nil
         self.notice = notice
     }

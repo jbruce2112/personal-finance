@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Desk {
     var isAddingAccount = false
+    var isChoosingFiles = false
 }
 
 /// The sidebar, and the page it points at.
@@ -27,7 +28,14 @@ struct MainView: View {
         }
         .sheet(isPresented: .init(get: { desk.isAddingAccount }, set: { desk.isAddingAccount = $0 })) { AccountSheet() }
         // It goes away with the lock, and shouldn't come back by itself.
-        .onDisappear { desk.isAddingAccount = false }
+        .onDisappear { desk.isAddingAccount = false; desk.isChoosingFiles = false }
+        .background {
+            Color.clear.fileImporter(isPresented: .init(get: { desk.isChoosingFiles }, set: { desk.isChoosingFiles = $0 }), allowedContentTypes: ImportFile.types, allowsMultipleSelection: true) { r in
+                guard case .success(let urls) = r, !urls.isEmpty else { return }
+                go(.importFiles)
+                session.importer.start(urls.map(ImportFile.init(url:)), session)
+            }
+        }
         .task(id: session.version) { await loader.load(Overview.path(range: "1y"), session) }
     }
 
@@ -73,14 +81,7 @@ struct MainView: View {
         case .projects: ProjectsDeskPage(go: go)
         case .checkin: CheckinPage(go: go)
         case .changes: ChangesPage(go: go)
-        default:
-            ContentUnavailableView {
-                Label("\(page.title) isn’t in the Mac app yet", systemImage: page.symbol)
-            } description: {
-                Text("It comes in a later step. For now it’s in the web app.")
-            } actions: {
-                if let url = session.web(page.webPath) { Link("Open in the web app", destination: url) }
-            }
+        case .importFiles: ImportPage(go: go)
         }
     }
 }

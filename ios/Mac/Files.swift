@@ -33,7 +33,7 @@ struct SaveFileButton: View {
     }
 
     /// Reads a file someone chose, which the sandbox allows only in between these two calls.
-    static func read(_ url: URL) throws -> Data {
+    nonisolated static func read(_ url: URL) throws -> Data {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
         return try Data(contentsOf: url)

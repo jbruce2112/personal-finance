@@ -19,7 +19,7 @@ struct FinanceMacApp: App {
         Window("Finances", id: "main") {
             Group { if session.client?.token == nil { SignInView() } else { MainView() } }
                 .lockable()
-                .frame(minWidth: 900, minHeight: 600)
+                .frame(minWidth: 1000, minHeight: 600)
                 .tinted()
                 .environment(session)
                 .environment(lock)
@@ -59,6 +59,7 @@ struct FinanceCommands: Commands {
             let isOpen = session.client?.token != nil && !lock.isLocked
             Group {
                 Button("New Account…") { desk.isAddingAccount = true }.keyboardShortcut("n")
+                Button("Import Files…") { desk.isChoosingFiles = true }.keyboardShortcut("o")
                 Button("Update Balances") { page = DeskPage.checkin.id }.keyboardShortcut("u")
             }
             .disabled(!isOpen)

@@ -152,6 +152,7 @@ final class RealServerTests: XCTestCase {
         try await editHoldings(c)
         try await editRetirement(c)
         try await editCash(c)
+        try await importFile(c)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
@@ -377,6 +378,41 @@ final class RealServerTests: XCTestCase {
         d = try await desk()
         XCTAssertEqual(d.events.count, count)
         XCTAssertEqual(d.settings.loan, loan)
+    }
+
+    /// What the Mac app's import page sends, for one made-up file that is undone again.
+    private func importFile(_ c: Client) async throws {
+        let csv = "Date,Description,Amount\n03/05/2026,Grocer,-12.50\n03/06/2026,Pay,100.00\nsoon,Broken,-1.00\n"
+        func send(_ choices: ImportChoices, _ id: Int) async throws -> ImportPreview { try await c.send("POST", "/imports/\(id)/preview", body: choices.body) }
+        var p: ImportPreview = try await c.upload("/imports", filename: "Zebra \"77\" checking.csv", Data(csv.utf8))
+        XCTAssertEqual(p.totals.new, 2)
+        XCTAssertEqual(p.unreadable.count, 1)
+        var choices = ImportChoices()
+        let place = try XCTUnwrap(p.accounts.first), s = try XCTUnwrap(p.sections.first)
+        XCTAssertTrue(place.hint.contains("77"))
+        choices.create("Zebra checking", kind: "checking", for: place.hint)
+        choices.sign("flipped", for: place.hint)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.transactions.map(\.cents).sorted(), [-10000, 1250])
+        XCTAssertNil(p.accounts[0].swap(choices).sign)
+        choices.sign(nil, for: place.hint)
+        choices.setDateOrder("dmy", s)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.transactions.map(\.date).sorted(), ["2026-05-03", "2026-06-03"])
+        choices.setColumn("memo", 1, p.sections[0])
+        choices.tick(try XCTUnwrap(p.tabs.first { $0.kind == .new }?.lines.first { $0.title == "Grocer" }), false)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.importTitle, "Import 1 transaction")
+        let added: ImportSummary = try await c.send("POST", "/imports/\(p.id)/commit", body: choices.body)
+        XCTAssertEqual(added.text, "1 transaction")
+        let past: [PastImport] = try await c.send("GET", "/imports")
+        let mine = try XCTUnwrap(past.first)
+        XCTAssertEqual(mine.id, p.id)
+        try await change(c, mine.undo)
+        let after: [PastImport] = try await c.send("GET", "/imports")
+        XCTAssertTrue(after[0].isUndone)
+        let left: ImportPreview = try await c.upload("/imports", filename: "b.csv", Data(csv.utf8))
+        _ = try await c.data("DELETE", "/imports/\(left.id)")
     }
 
     /// The load-ahead against the real server, through a session of its own.
