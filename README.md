@@ -150,7 +150,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 
 ## iPhone app
 
-`ios` holds a native app for iOS 27 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can update balances and prices. Imports, retirement figures and account details stay in the web app.
+`ios` holds a native app for iOS 27 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can update balances and prices. The eye at the top hides dollar amounts and share counts for a screenshot, except on the cash plan. Imports, retirement figures and account details stay in the web app.
 
 To install it you need a Mac with Xcode 27 or later:
 

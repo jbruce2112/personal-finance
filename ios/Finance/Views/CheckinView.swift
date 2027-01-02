@@ -57,6 +57,7 @@ struct CheckinView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Update balances")
         .navigationBarTitleDisplayMode(.inline)
+        .hideAmountsButton()
         .disabled(busy)
     }
 
@@ -71,7 +72,7 @@ struct CheckinView: View {
     }
 
     private func row(_ i: Checkin.Item) -> some View {
-        CheckinRow(item: i, draft: draft, holdings: i.hasPositions ? session.web(i.holdingsPage) : nil, focused: $focused,
+        CheckinRow(item: i, draft: draft, holdings: i.hasPositions ? session.web(i.holdingsPage) : nil, focused: $focused, isFocused: focused == i.id,
                    text: .init(get: { draft.typed[i.id] ?? "" }, set: { draft.typed[i.id] = $0 }),
                    same: .init(get: { draft.same.contains(i.id) }, set: { draft.setSame(i.id, $0) }))
     }
@@ -100,6 +101,7 @@ private struct CheckinRow: View {
     /// Where its holdings can be edited.
     let holdings: URL?
     let focused: FocusState<Int?>.Binding
+    let isFocused: Bool
     @Binding var text: String
     @Binding var same: Bool
 
@@ -124,6 +126,7 @@ private struct CheckinRow: View {
                             .keyboardType(.decimalPad)
                             .focused(focused, equals: item.id)
                             .accessibilityLabel(item.fieldLabel)
+                            .hiddenFigure(text, isFocused: isFocused)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 8))

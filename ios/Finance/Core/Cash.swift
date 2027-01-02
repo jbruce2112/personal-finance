@@ -35,11 +35,11 @@ struct CashPage: Decodable {
             }
         }
         var note: String? {
-            if isLoanCheck { return "Plan said \(Money.whole(planned))" + (loan.map { ", really \(Money.whole($0))" } ?? "") }
-            if let planned { return "Plan said \(Money.whole(planned))" }
-            if let shares, let keep { return price == nil ? "\(quantity(shares)) shares, no price yet" : "\(quantity(shares)) shares × \(Money.price(price)) × \(percent(keep, digits: 0))" }
+            if isLoanCheck { return "Plan said \(PlanMoney.whole(planned))" + (loan.map { ", really \(PlanMoney.whole($0))" } ?? "") }
+            if let planned { return "Plan said \(PlanMoney.whole(planned))" }
+            if let shares, let keep { return price == nil ? "\(PlanMoney.quantity(shares)) shares, no price yet" : "\(PlanMoney.quantity(shares)) shares × \(PlanMoney.price(price)) × \(percent(keep, digits: 0))" }
             if notNeeded == true { return "The loan is already paid off" }
-            let parts = [interest.map { "\(Money.whole($0)) interest" }, paysOff == true ? "pays off the loan" : nil].compactMap { $0 }
+            let parts = [interest.map { "\(PlanMoney.whole($0)) interest" }, paysOff == true ? "pays off the loan" : nil].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
         }
     }
@@ -52,8 +52,8 @@ struct CashPage: Decodable {
 
         func note(cushion: Int) -> String {
             func events(_ n: Int) -> String { "\(n) \(n == 1 ? "event" : "events")" }
-            guard today == true else { return "Below your \(Money.whole(cushion)) cushion after \(events(count)), first on \(Day.label(first))." }
-            return "Below your \(Money.whole(cushion)) cushion today\(count > 1 ? ", and after \(events(count - 1)) still to come" : "")."
+            guard today == true else { return "Below your \(PlanMoney.whole(cushion)) cushion after \(events(count)), first on \(Day.label(first))." }
+            return "Below your \(PlanMoney.whole(cushion)) cushion today\(count > 1 ? ", and after \(events(count - 1)) still to come" : "")."
         }
     }
     struct Target: Decodable { let name: String; let cents: Int }
@@ -135,12 +135,12 @@ extension CashPage {
             if let u = y.under {
                 notes.append(Note(kind: .bad, text: u.note(cushion: cushion)))
             } else {
-                notes.append(Note(kind: .good, text: "Stays above your \(Money.whole(cushion)) cushion\(y.ahead == nil ? " all year" : " for the rest of the year")."))
+                notes.append(Note(kind: .good, text: "Stays above your \(PlanMoney.whole(cushion)) cushion\(y.ahead == nil ? " all year" : " for the rest of the year")."))
             }
         }
         if let t = y.target {
             let left = t.cents - y.end
-            notes.append(Note(kind: .target, text: left > 0 ? "\(t.name) costs \(Money.whole(t.cents)), which is \(Money.whole(left)) more than \(y.year) ends with." : "\(y.year) ends with enough for \(t.name), with \(Money.whole(-left)) to spare."))
+            notes.append(Note(kind: .target, text: left > 0 ? "\(t.name) costs \(PlanMoney.whole(t.cents)), which is \(PlanMoney.whole(left)) more than \(y.year) ends with." : "\(y.year) ends with enough for \(t.name), with \(PlanMoney.whole(-left)) to spare."))
         }
         if let payoff, let loan = settings.loan, payoff.hasPrefix(String(y.year)) { notes.append(Note(kind: .good, text: "\(loan.name) is paid off on \(Day.label(payoff)).")) }
         return notes
@@ -148,7 +148,7 @@ extension CashPage {
     /// Nil when the year starts without a loan.
     func loanLine(_ y: Year) -> Line? {
         guard let loan = settings.loan, let owed = y.loanEnd, y.loanStart != 0 else { return nil }
-        return Line(title: "\(loan.name) at the end", amount: owed == 0 ? "Paid off" : Money.whole(owed))
+        return Line(title: "\(loan.name) at the end", amount: owed == 0 ? "Paid off" : PlanMoney.whole(owed))
     }
     /// Nil for a year that hasn't begun, because real balances can't be in the future.
     func offer(_ y: Year) -> Offer? {
@@ -180,7 +180,7 @@ extension CashPage.Year {
         return Headline(title: "Lowest point \(ahead == nil ? "in" : "left in") \(year)", cents: low.cents, note: "\(Day.label(low.date))\(after)")
     }
     /// The chart read out.
-    var spoken: String { "Running balance in \(year), lowest \(Money.whole(lowest.cents)) on \(Day.label(lowest.date))" }
+    var spoken: String { "Running balance in \(year), lowest \(PlanMoney.whole(lowest.cents)) on \(Day.label(lowest.date))" }
     var planTitle: String { "\(year) plan" }
     var rowsFooter: String { "The smaller figure is what’s left in \(main) after each event." }
 }
@@ -200,7 +200,7 @@ struct CheckForm {
         date = max(first, last)
     }
 
-    var footer: String { "The plan says \(Money.whole(year.planned(on: Day.iso(date), loan: false))). After you save, it continues from your figure." }
+    var footer: String { "The plan says \(PlanMoney.whole(year.planned(on: Day.iso(date), loan: false))). After you save, it continues from your figure." }
     var canSave: Bool { !text.isEmpty }
     mutating func flip() { text = Money.flipped(text) }
     func request() throws -> NewCheck {

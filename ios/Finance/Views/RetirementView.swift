@@ -41,6 +41,7 @@ struct RetirementView: View {
             }
         }
         .navigationTitle("Retirement")
+        .hideAmountsButton()
     }
 
     @ViewBuilder private func pace(_ t: RetirementPage.Track, _ d: RetirementPage) -> some View {
@@ -85,6 +86,7 @@ private struct PaceChart: View {
         .moneyAxis()
         .frame(height: 200)
         .accessibilityLabel(t.spoken)
+        .accessibilityHidden(Privacy.shared.isHidden)
         VStack(alignment: .leading, spacing: 4) {
             ForEach(lines) { l in HStack { Capsule().fill(l.isExpected ? Color.secondary : main).frame(width: 18, height: 3); Text(l.id) } }
         }.font(.footnote)
@@ -109,5 +111,6 @@ private struct RetirementChart: View {
         .moneyAxis()
         .frame(height: 230)
         .accessibilityLabel(r.spoken(rate: rate))
+        .accessibilityHidden(Privacy.shared.isHidden)
     }
 }

@@ -76,6 +76,7 @@ struct ChangesView: View {
         }
         .navigationTitle("Why it changed")
         .navigationBarTitleDisplayMode(.inline)
+        .hideAmountsButton()
     }
 }
 
@@ -117,6 +118,7 @@ private struct ChangesChart: View {
             }
             .moneyAxis()
             .frame(height: 210)
+            .accessibilityHidden(Privacy.shared.isHidden)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { legend(parts) }
                 VStack(alignment: .leading, spacing: 4) { legend(parts) }
