@@ -184,21 +184,33 @@ struct AccountDetail: Decodable {
         let points: [Point]
         let change: Overview.Change
     }
+    /// The terms of a loan that pays itself down.
+    struct Loan: Codable, Equatable { let rate: Double; let payment: Int; let day: Int }
+    /// The house price index a home's value moves with.
+    struct Follows: Decodable { let code: String; let name: String; let through: String; let error: String? }
+    /// The list of holdings that a newer balance replaced.
+    struct Last: Decodable { let date: String; let rows: [Position] }
     let account: Account
     let chart: History?
     let outlook: Outlook?
+    let loan: Loan?
+    let follows: Follows?
     let positions: [Position]?
+    let lastPositions: Last?
     let balances: [Balance]
     let transactions: [Transaction]
     let transactionCount: Int
 
-    private enum Keys: String, CodingKey { case chart, outlook, positions, balances, transactions, transactionCount }
+    private enum Keys: String, CodingKey { case chart, outlook, loan, follows, positions, lastPositions, balances, transactions, transactionCount }
     init(from decoder: Decoder) throws {
         account = try Account(from: decoder)
         let c = try decoder.container(keyedBy: Keys.self)
         chart = try c.decodeIfPresent(History.self, forKey: .chart)
         outlook = try c.decodeIfPresent(Outlook.self, forKey: .outlook)
+        loan = try c.decodeIfPresent(Loan.self, forKey: .loan)
+        follows = try c.decodeIfPresent(Follows.self, forKey: .follows)
         positions = try c.decodeIfPresent([Position].self, forKey: .positions)
+        lastPositions = try c.decodeIfPresent(Last.self, forKey: .lastPositions)
         balances = try c.decode([Balance].self, forKey: .balances)
         transactions = try c.decode([Transaction].self, forKey: .transactions)
         transactionCount = try c.decode(Int.self, forKey: .transactionCount)
@@ -208,7 +220,11 @@ struct AccountDetail: Decodable {
 }
 
 struct Holdings: Decodable {
-    struct Owner: Decodable { let id: Int; let name: String }
+    struct Owner: Decodable { let id: Int; let name: String; let quantity: Double? }
+    /// A price worked out from how an index has moved since a day its price was known.
+    struct Proxy: Decodable, Equatable { let symbol: String; let nav: Double; let date: String }
+    /// An open account that one more holding can go in.
+    struct Choice: Decodable, Identifiable, Equatable { let id: Int; let name: String }
     struct Place: Decodable, Identifiable {
         let id: Int
         let name: String
@@ -236,6 +252,8 @@ struct Holdings: Decodable {
         let price: Double?
         let priceDate: String?
         let accounts: [Owner]
+        let quoteSymbol: String?
+        let proxy: Proxy?
         var id: String { key }
         var gain: Int? { costKnown && costCents > 0 ? cents - costCents : nil }
     }
@@ -246,6 +264,7 @@ struct Holdings: Decodable {
     let unlistedCents: Int
     /// Every investment account with a balance, largest first. An older server leaves it out.
     let accounts: [Place]?
+    let addTo: [Choice]?
     let quotes: Quotes
     var total: Int { holdings.reduce(unlistedCents) { $0 + $1.cents } }
 }

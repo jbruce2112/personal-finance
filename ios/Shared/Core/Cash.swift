@@ -5,10 +5,16 @@ struct CashPage: Decodable {
     struct Row: Decodable {
         /// initial, amount, project, vest, payment, extra, move, scheduled, check or loan. The last two are real balances, of the fund and of the loan.
         let kind: String
+        /// Of the event, for the rows that are one.
+        let id: Int?
         let date: String
         let name: String
         let cents: Int
         let balance: Int
+        /// What's been put in since the plan started.
+        let saved: Int?
+        /// The account a real balance came from.
+        let from: String?
         let loan: Int?
         let side: Int
         let interest: Int?

@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
-	<!-- For importing and saving files, which come in later steps. -->
+	<!-- For importing and saving files. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<!-- The sign-in token goes in the data protection keychain, which needs a group. -->

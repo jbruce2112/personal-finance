@@ -3,7 +3,7 @@ import XCTest
 
 final class ServerAddressTests: XCTestCase {
     func testReachHint() throws {
-        for (address, word) in ["192.168.1.20": "home Wi-Fi", "nas": "home Wi-Fi", "100.101.2.3": "Tailscale", "box.tail1234.ts.net": "Tailscale", "money.example.com": "internet"] {
+        for (address, word) in ["192.168.1.20": "home", "nas": "home", "100.101.2.3": "Tailscale", "box.tail1234.ts.net": "Tailscale", "money.example.com": "internet"] {
             XCTAssertTrue(reachHint(try serverURL(address)).contains(word), address)
         }
     }
@@ -33,7 +33,7 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertFalse(Credentials.canSend(address: "nas", password: "x", busy: true))
         XCTAssertFalse(Credentials.canSend(address: "", password: "x", busy: false))
         XCTAssertFalse(Credentials.canSend(address: "nas", password: "", busy: false))
-        XCTAssertEqual(Problem(kind: .offline, message: "Can’t reach your server.").signInMessage,
+        XCTAssertEqual(Problem(kind: .offline, message: "Can’t reach your server.").signInMessage(on: .phone),
                        "Can’t reach a server at that address. Check that your phone is on your home Wi-Fi, and that Settings > Privacy & Security > Local Network allows Finances.")
         XCTAssertEqual(Problem(kind: .signedOut, message: "That password isn’t right.").signInMessage, "That password isn’t right.")
         XCTAssertEqual(Problem(message: "Something else.").signInMessage, "Something else.")
@@ -49,8 +49,8 @@ final class ServerAddressTests: XCTestCase {
     }
 
     func testReachHintWords() throws {
-        XCTAssertEqual(reachHint(try serverURL("nas")), "Check that your phone is on your home Wi-Fi and that the server is on.")
-        XCTAssertEqual(reachHint(try serverURL("box.tail1234.ts.net")), "Check that Tailscale is connected on this phone and that the server is on.")
+        XCTAssertEqual(reachHint(try serverURL("nas"), on: .phone), "Check that your phone is on your home Wi-Fi and that the server is on.")
+        XCTAssertEqual(reachHint(try serverURL("box.tail1234.ts.net"), on: .phone), "Check that Tailscale is connected on this phone and that the server is on.")
         XCTAssertEqual(reachHint(try serverURL("money.example.com")), "Check your internet connection and that the server is on.")
     }
 

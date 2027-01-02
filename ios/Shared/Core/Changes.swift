@@ -6,6 +6,8 @@ struct Period: Decodable, Identifiable {
     struct Item: Decodable {
         let label: String
         let cents: Int
+        /// The account to open for more. Nil for a holding, which can be in several.
+        let account: Int?
         /// The day of the total this change started from.
         let since: String?
         func note(from start: String) -> String? { since.flatMap { $0 < start ? "Since \(Day.label($0))" : nil } }
@@ -28,12 +30,14 @@ struct Period: Decodable, Identifiable {
             case nil: "Other"
             }
         }
-        var meaning: String {
+        var meaning: String { meaning(on: .current) }
+        /// Holdings are listed in the web app or on the Mac.
+        func meaning(on device: Platform) -> String {
             switch kind {
             case .added: "Cash that came in, less what went out, and investments you bought, less what you sold."
             case .debt: "How much less you owe. The payments came out of your cash, so they lower the money added."
             case .market: "Price changes of what you hold, and house prices for a home that follows them."
-            case .unknown: "Only a new total was entered here, so a gain and money you put in look the same, and so do a loss and money you took out. For an investment account, list its holdings in the web app and later changes are split."
+            case .unknown: "Only a new total was entered here, so a gain and money you put in look the same, and so do a loss and money you took out. For an investment account, list its holdings\(device == .mac ? "" : " in the web app") and later changes are split."
             case .tracked: "The first balance of an account. You had it before; the app just didn’t know about it."
             case nil: "Update this app to see what this is."
             }

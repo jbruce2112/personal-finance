@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct RetirementView: View {
@@ -66,51 +65,5 @@ struct RetirementView: View {
 
     @ViewBuilder private func web(_ title: String) -> some View {
         if let url = session.web("/retirement") { Link(title, destination: url) }
-    }
-}
-
-private struct PaceChart: View {
-    let t: RetirementPage.Track
-
-    var body: some View {
-        let lines = t.lines, now = lines[1].points.last, above = t.todayIsAbove, main = Color.main
-        Chart {
-            ForEach(lines) { l in ForEach(l.points, id: \.date) { p in
-                LineMark(x: .value("Date", p.date), y: .value("Amount", p.cents.dollars), series: .value("Line", l.id)).foregroundStyle(l.isExpected ? Color.secondary : main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            } }
-            if let now {
-                PointMark(x: .value("Date", now.date), y: .value("Amount", now.cents.dollars)).foregroundStyle(main).symbolSize(70)
-                    .annotation(position: above ? .top : .bottom, spacing: 4) { Text("Today").font(.caption2).foregroundStyle(.secondary) }
-            }
-        }
-        .moneyAxis()
-        .frame(height: 200)
-        .accessibilityLabel(t.spoken)
-        .accessibilityHidden(Privacy.shared.isHidden)
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(lines) { l in HStack { Capsule().fill(l.isExpected ? Color.secondary : main).frame(width: 18, height: 3); Text(l.id) } }
-        }.font(.footnote)
-    }
-}
-
-private struct RetirementChart: View {
-    let r: RetirementPage.Result
-    let rate: String
-
-    var body: some View {
-        let main = Color.main
-        Chart {
-            RuleMark(y: .value("Goal", r.need.goal.dollars)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
-                .annotation(position: .top, alignment: .leading, spacing: 2) { Text("Goal").font(.caption2).foregroundStyle(.secondary) }
-            ForEach(r.shown) { p in
-                LineMark(x: .value("Age", p.age), y: .value("Amount", p.cents.dollars)).foregroundStyle(main).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            }
-        }
-        .chartXScale(domain: r.ages)
-        .chartXAxisLabel("Age")
-        .moneyAxis()
-        .frame(height: 230)
-        .accessibilityLabel(r.spoken(rate: rate))
-        .accessibilityHidden(Privacy.shared.isHidden)
     }
 }

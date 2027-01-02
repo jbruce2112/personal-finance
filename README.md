@@ -155,7 +155,7 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 - **Server:** `docker compose build --build-arg COMMIT=$(git rev-parse HEAD)`. CI's images have it.
 - **iPhone and Mac apps:** `xcodebuild ... GIT_COMMIT=$(git rev-parse HEAD)`.
 
-For a new version, change `version` in `package.json` and the iPhone app's `MARKETING_VERSION` lines in the Xcode project (the Mac app counts its own until it does everything the web app does), run `npm install`, and tag the commit.
+For a new version, change `version` in `package.json` and the iPhone and Mac apps' `MARKETING_VERSION` lines in the Xcode project, run `npm install`, and tag the commit.
 
 ## iPhone app
 
@@ -173,7 +173,7 @@ The app talks only to your server. Plain HTTP works for home network and Tailsca
 
 ## Mac app
 
-`ios` also holds a native Mac app, for macOS 27 or later on Apple silicon. It is being built in steps. So far it signs in (or chooses a new server's password), shows Overview and each account, hides amounts, locks with Touch ID and has its settings. The rest is in the web app for now.
+`ios` also holds a native Mac app, for macOS 27 or later on Apple silicon. It does everything the web app does: net worth and why it changed, accounts and balances, investments, retirement, the cash plan, projects, importing files, and settings with backups. It can also choose a new server's password, hide amounts for a screenshot (except on the cash plan, projects and imports) and lock with Touch ID. Drag bank files onto the **Import files** page, or press ⌘O.
 
 To install it, on the Mac:
 

@@ -148,10 +148,271 @@ final class RealServerTests: XCTestCase {
         XCTAssertTrue(d.account.closed)
 
         try await loadAhead(c, today: today)
+        try await editAccounts(c, home: home.id, today: now)
+        try await editHoldings(c)
+        try await editRetirement(c)
+        try await editCash(c)
+        try await importFile(c)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
         do { _ = try await Client(server: URL(string: "http://127.0.0.1:9")!).data("GET", "/session"); XCTFail("no server") } catch let p as Problem { XCTAssertEqual(p.kind, .offline) }
+    }
+
+    private func change(_ c: Client, _ x: Change) async throws { _ = try await c.data(x.method, x.path, body: x.body) }
+
+    /// What the Mac app's sheets for accounts send.
+    private func editAccounts(_ c: Client, home: Int, today: Date) async throws {
+        var form = AccountForm(now: today)
+        form.name = "Spare brokerage"; form.kind = "brokerage"; form.balance = "1,000"; form.date = today.addingTimeInterval(-3 * 86_400)
+        let made = try form.request(), id = (try await c.send(made.method, made.path, body: made.body) as NewAccount).id
+        var d: AccountDetail = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.cents, 100_000)
+
+        var list = HoldingsForm(d)
+        list.set(\.symbol, "SPARE", of: list.rows[0].id)
+        list.set(\.quantity, "2", of: list.rows[0].id)
+        list.set(\.price, "300", of: list.rows[0].id)
+        // As if it was saved yesterday, because only a balance dated after the list replaces it.
+        var first = try list.request()
+        guard case .object(var o)? = first.body else { return XCTFail("no list") }
+        o["date"] = .text(Day.iso(today.addingTimeInterval(-86_400)))
+        first = Change(method: first.method, path: first.path, body: .object(o))
+        try await change(c, first)
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.positions?.map(\.symbol), ["SPARE"])
+        // The list can then be brought back.
+        let _: Done = try await c.send("POST", "/accounts/\(id)/balances", body: NewBalance(cents: 70_000, date: Day.iso(today)))
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertNil(d.positions)
+        list = HoldingsForm(d)
+        XCTAssertNotNil(list.note)
+        try await change(c, try list.request())
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.cents, 60_000)
+
+        form = AccountForm(old: d, now: today)
+        form.name = "Closed brokerage"; form.closed = true
+        try await change(c, try form.request())
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.name, "Closed brokerage")
+        XCTAssertTrue(d.account.closed)
+        try await change(c, d.account.delete)
+        do { _ = try await c.data("GET", "/accounts/\(id)"); XCTFail("deleted") } catch let p as Problem { XCTAssertEqual(p.kind, .other) }
+
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertEqual(d.loan, .init(rate: 0.05, payment: 190_000, day: 1))
+        var loan = LoanForm(d)
+        loan.rate = "4.5"; loan.day = 31
+        try await change(c, try loan.request())
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertEqual(d.loan, .init(rate: 0.045, payment: 190_000, day: 31))
+        try await change(c, d.account.stop("loan"))
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertNil(d.loan)
+
+        // Nothing is downloaded until someone asks for the list.
+        let areas: HouseAreas = try await c.send("GET", "/house-areas")
+        XCTAssertEqual(areas.areas, [])
+        let all: Overview = try await c.send("GET", "/overview?range=all"), house = try XCTUnwrap(all.accounts.first { $0.name == "House" })
+        try await change(c, house.stop("area"))
+        do { try await change(c, HouseAreas.follow("1", house)); XCTFail("no such area") } catch let p as Problem { XCTAssertEqual(p.message, "Choose an area from the list.") }
+    }
+
+    /// What the sheets on the Mac app's investments page send. Prices aren't refreshed, because that asks the internet.
+    private func editHoldings(_ c: Client) async throws {
+        func made() async throws -> Holdings.Holding? { (try await c.send("GET", "/holdings") as Holdings).holdings.first { $0.symbol == "MADEUP" } }
+        let all: Holdings = try await c.send("GET", "/holdings"), place = try XCTUnwrap(all.addTo?.first)
+        var new = NewHoldingForm(account: place.id)
+        new.symbol = "MADEUP"; new.quantity = "3"; new.price = "10"
+        try await change(c, try new.request())
+        var h = try await made()
+        XCTAssertEqual(h?.spots, [.init(id: place.id, name: place.name, quantity: 3)])
+        XCTAssertEqual(h?.cents, 3_000)
+
+        var price = PriceForm(try XCTUnwrap(h))
+        price.mode = .index; price.symbol = "VTI"; price.price = "10"
+        try await change(c, try price.request())
+        h = try await made()
+        XCTAssertEqual(h?.proxy, .init(symbol: "VTI", nav: 10, date: Day.iso(price.date)))
+        price.mode = .hand; price.price = "12"
+        try await change(c, try price.request())
+        h = try await made()
+        XCTAssertNil(h?.proxy)
+        XCTAssertEqual(h?.cents, 3_600)
+        XCTAssertEqual(h?.priceNote, "price entered by hand")
+
+        var amounts = AmountsForm(try XCTUnwrap(h))
+        amounts.rows[0].text = "5"
+        try await change(c, try XCTUnwrap(try amounts.request()))
+        h = try await made()
+        XCTAssertEqual(h?.cents, 6_000)
+        amounts = AmountsForm(try XCTUnwrap(h))
+        amounts.rows[0].text = "0"
+        try await change(c, try XCTUnwrap(try amounts.request()))
+        h = try await made()
+        XCTAssertNil(h)
+    }
+
+    /// What the Mac app's retirement and settings screens send. The server needs every figure back, so a missing one shows here.
+    private func editRetirement(_ c: Client) async throws {
+        var d: RetirementDesk = try await c.send("GET", "/retirement")
+        XCTAssertTrue(d.started)
+        let was = d.input, file = try await c.data("GET", ServerFile.retirement.path)
+        var i = d.input
+        i.age += 1; i.payoff = true; i.costs.append(.init(name: "Roof", cents: 2_000_000))
+        let tried: RetirementLook = try await c.send("POST", "/retirement/try", body: RetirementChange.save(i))
+        XCTAssertEqual(tried.result?.target, i.age)
+        XCTAssertNotNil(tried.bridgeNote)
+        XCTAssertNotNil(tried.savedNote)
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, was)
+        let _: Done = try await c.send("PUT", "/retirement", body: RetirementChange.save(i))
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, i)
+        try await change(c, try RetirementChange.file(file))
+        d = try await c.send("GET", "/retirement")
+        XCTAssertEqual(d.input, was)
+        for on in [false, true] {
+            try await change(c, RetirementChange.track(on))
+            d = try await c.send("GET", "/retirement")
+            XCTAssertEqual(d.look.track != nil, on)
+            XCTAssertEqual(d.look.terms != nil, on)
+        }
+
+        var s: ServerSettings = try await c.send("GET", "/settings")
+        XCTAssertNil(s.plansNote)
+        let born = try XCTUnwrap(s.birthYear)
+        try await change(c, try RetirementChange.birthYear("1970"))
+        s = try await c.send("GET", "/settings")
+        XCTAssertEqual(s.birthYear, 1970)
+        try await change(c, try RetirementChange.birthYear(String(born)))
+        let b: Backups = try await c.send("GET", "/backups")
+        XCTAssertFalse(b.failed)
+        for f in [ServerFile.backup] + b.copies.prefix(1).map({ .copy($0.name) }) {
+            let copy = try await c.data("GET", f.path, slow: true)
+            XCTAssertEqual(String(decoding: copy.prefix(15), as: UTF8.self), "SQLite format 3")
+        }
+    }
+
+    /// What the Mac app's cash plan and projects send.
+    private func editCash(_ c: Client) async throws {
+        func desk(_ path: String = "/cash") async throws -> CashDesk { try await c.send("GET", path) }
+        var d = try await desk()
+        let file = try await c.data("GET", ServerFile.cashPlan.path), year = d.thisYear, count = d.events.count
+
+        // Two months of an event, tried first.
+        var f = EventForm(d, year: year)
+        f.name = "Made-up bill"; f.amountText = "20"; f.months = "2"
+        let tried: CashTry = try await c.send("POST", "/cash/try", body: f.trial())
+        XCTAssertEqual(tried.event?.cents, -2000)
+        XCTAssertNotNil(tried.note(f))
+        try await change(c, try f.request())
+        d = try await desk()
+        XCTAssertEqual(d.events.count, count + 2)
+        let e = try XCTUnwrap(d.events.first { $0.name == "Made-up bill" }), to = "\(year)-12-20"
+        try await change(c, CashChange.move(e.id, to: to))
+        d = try await desk()
+        var old = EventForm(d, year: year, event: d.events.first { $0.id == e.id })
+        XCTAssertEqual(old.old?.date, to)
+        XCTAssertNotNil(d.page.years.first { $0.year == year }?.rows.first { $0.id == e.id })
+        old.tab = .vest; old.symbol = "ACME"; old.shares = "3"; old.keep = "60"
+        try await change(c, try old.request())
+        d = try await desk()
+        let vest = try XCTUnwrap(d.events.first { $0.id == e.id })
+        XCTAssertEqual(vest.shares, 3)
+        try await change(c, CashChange.delete(vest))
+
+        // The loan and the settings go back whole, so nothing that wasn't changed is lost.
+        let loan = try XCTUnwrap(d.settings.loan)
+        let again: CashTry = try await c.send("POST", "/cash/try", body: PlanLoanForm(loan).trial())
+        XCTAssertNotNil(again.payoffNote)
+        try await change(c, try PlanLoanForm(loan).request())
+        var s = PlanSettingsForm(d, year: year)
+        let years = d.settings.years
+        s.cushion = "123"; s.fund = d.follow.funds.first?.id
+        try await change(c, try s.request())
+        d = try await desk()
+        XCTAssertEqual(d.settings.loan, loan)
+        XCTAssertEqual(d.settings.cushion, 12300)
+        XCTAssertNotNil(d.followsNote)
+        for (y, setup) in years where y != String(year) { XCTAssertEqual(d.settings.years[y], setup) }
+        s = PlanSettingsForm(d, year: year)
+        s.fund = nil
+        try await change(c, try s.request())
+
+        try await change(c, try CashChange.check(on: try XCTUnwrap(Day.date(d.page.today)), loan: false, "5,000"))
+        d = try await desk()
+        let check = try XCTUnwrap(d.checks.last)
+        XCTAssertEqual(check.cents, 500_000)
+        XCTAssertNotNil(d.soFar(year))
+        try await change(c, CashChange.delete(check))
+        try await change(c, try CashChange.price("ACME", "99.5"))
+        d = try await desk(CashDesk.path(drop: 30))
+        XCTAssertEqual(d.stocks.first?.price, 99.5)
+
+        let last = d.lastYear
+        try await change(c, CashChange.addYear(after: last))
+        d = try await desk()
+        XCTAssertEqual(d.lastYear, last + 1)
+        try await change(c, CashChange.removeYear(last + 1))
+
+        var p = ProjectForm()
+        p.name = "Made-up shed"
+        XCTAssertTrue(p.paste("Wood\t100\nRoof\t50.25"))
+        try await change(c, try p.request())
+        func shed() async throws -> Project? { (try await c.send("GET", "/projects") as ProjectsPage).projects.first { $0.name == "Made-up shed" } }
+        let made = try await shed()
+        XCTAssertEqual(made?.cents, 15025)
+        var q = ProjectForm(made)
+        q.lines[0].done = true
+        try await change(c, try q.request())
+        let now = try await shed()
+        XCTAssertEqual(now?.items.map(\.done), [true, false])
+        try await change(c, try XCTUnwrap(now).delete)
+        let gone = try await shed()
+        XCTAssertNil(gone)
+
+        try await change(c, CashChange.removeLoan)
+        try await change(c, try CashPlanFile(file).load(replace: true))
+        d = try await desk()
+        XCTAssertEqual(d.events.count, count)
+        XCTAssertEqual(d.settings.loan, loan)
+    }
+
+    /// What the Mac app's import page sends, for one made-up file that is undone again.
+    private func importFile(_ c: Client) async throws {
+        let csv = "Date,Description,Amount\n03/05/2026,Grocer,-12.50\n03/06/2026,Pay,100.00\nsoon,Broken,-1.00\n"
+        func send(_ choices: ImportChoices, _ id: Int) async throws -> ImportPreview { try await c.send("POST", "/imports/\(id)/preview", body: choices.body) }
+        var p: ImportPreview = try await c.upload("/imports", filename: "Zebra \"77\" checking.csv", Data(csv.utf8))
+        XCTAssertEqual(p.totals.new, 2)
+        XCTAssertEqual(p.unreadable.count, 1)
+        var choices = ImportChoices()
+        let place = try XCTUnwrap(p.accounts.first), s = try XCTUnwrap(p.sections.first)
+        XCTAssertTrue(place.hint.contains("77"))
+        choices.create("Zebra checking", kind: "checking", for: place.hint)
+        choices.sign("flipped", for: place.hint)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.transactions.map(\.cents).sorted(), [-10000, 1250])
+        XCTAssertNil(p.accounts[0].swap(choices).sign)
+        choices.sign(nil, for: place.hint)
+        choices.setDateOrder("dmy", s)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.transactions.map(\.date).sorted(), ["2026-05-03", "2026-06-03"])
+        choices.setColumn("memo", 1, p.sections[0])
+        choices.tick(try XCTUnwrap(p.tabs.first { $0.kind == .new }?.lines.first { $0.title == "Grocer" }), false)
+        p = try await send(choices, p.id)
+        XCTAssertEqual(p.importTitle, "Import 1 transaction")
+        let added: ImportSummary = try await c.send("POST", "/imports/\(p.id)/commit", body: choices.body)
+        XCTAssertEqual(added.text, "1 transaction")
+        let past: [PastImport] = try await c.send("GET", "/imports")
+        let mine = try XCTUnwrap(past.first)
+        XCTAssertEqual(mine.id, p.id)
+        try await change(c, mine.undo)
+        let after: [PastImport] = try await c.send("GET", "/imports")
+        XCTAssertTrue(after[0].isUndone)
+        let left: ImportPreview = try await c.upload("/imports", filename: "b.csv", Data(csv.utf8))
+        _ = try await c.data("DELETE", "/imports/\(left.id)")
     }
 
     /// The load-ahead against the real server, through a session of its own.

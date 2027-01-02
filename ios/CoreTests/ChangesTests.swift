@@ -92,7 +92,7 @@ final class ChangesTests: XCTestCase {
     func testEveryPartsWords() throws {
         func words(_ id: String, _ cents: Int) throws -> [String] {
             let p: Period.Part = try decode(part(id, cents))
-            return [p.label, p.series, p.meaning]
+            return [p.label, p.series, p.meaning(on: .phone)]
         }
         let added = "Cash that came in, less what went out, and investments you bought, less what you sold."
         XCTAssertEqual(try words("added", 1), ["Money added", "Money added", added])

@@ -6,6 +6,7 @@ struct FinanceMacApp: App {
     @State private var session: Session
     @State private var lock: Lock
     @State private var sleep: Sleep
+    @State private var desk = Desk()
 
     init() {
         let lock = Lock(defaults: .standard, prompt: Device.unlock, putAwayKeyboard: Device.putAwayKeyboard)
@@ -18,16 +19,17 @@ struct FinanceMacApp: App {
         Window("Finances", id: "main") {
             Group { if session.client?.token == nil { SignInView() } else { MainView() } }
                 .lockable()
-                .frame(minWidth: 900, minHeight: 600)
+                .frame(minWidth: 1000, minHeight: 600)
                 .tinted()
                 .environment(session)
                 .environment(lock)
                 .environment(sleep)
+                .environment(desk)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.refresh() }
         }
         .defaultSize(width: 1150, height: 780)
         .windowResizability(.contentMinSize)
-        .commands { FinanceCommands(session: session) }
+        .commands { FinanceCommands(session: session, lock: lock, desk: desk) }
 
         Settings {
             SettingsView()
@@ -43,6 +45,8 @@ struct FinanceMacApp: App {
 
 struct FinanceCommands: Commands {
     let session: Session
+    let lock: Lock
+    let desk: Desk
     @AppStorage("page") private var page = DeskPage.overview.id
 
     var body: some Commands {
@@ -51,8 +55,8 @@ struct FinanceCommands: Commands {
                 NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: appVersion(Bundle.main.infoDictionary), .version: ""])
             }
         }
-        // There's one window, and nothing to make in it yet.
-        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .newItem) { NewCommands(session: session, lock: lock, desk: desk) }
+        CommandGroup(replacing: .saveItem) { SaveCommands(session: session, lock: lock, desk: desk) }
         CommandGroup(before: .sidebar) {
             ForEach(Array(DeskPage.main.enumerated()), id: \.element) { i, p in
                 Button(p.title) { page = p.id }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
@@ -65,6 +69,37 @@ struct FinanceCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Open the Web App") { if let url = session.client?.server { NSWorkspace.shared.open(url) } }
         }
+    }
+}
+
+// Each group is a view of its own, so it notices a sign-in or the lock.
+
+private struct NewCommands: View {
+    let session: Session
+    let lock: Lock
+    let desk: Desk
+    @AppStorage("page") private var page = DeskPage.overview.id
+    var body: some View {
+        Group {
+            Button("New Account…") { desk.isAddingAccount = true }.keyboardShortcut("n")
+            Button("Import Files…") { desk.isChoosingFiles = true }.keyboardShortcut("o")
+            Button("Update Balances") { page = DeskPage.checkin.id }.keyboardShortcut("u")
+        }
+        .disabled(session.client?.token == nil || lock.isLocked)
+    }
+}
+
+private struct SaveCommands: View {
+    let session: Session
+    let lock: Lock
+    let desk: Desk
+    var body: some View {
+        Group {
+            Button("Save a Backup…") { desk.save(.backup, session) }
+            Button("Save Cash Plan…") { desk.save(.cashPlan, session) }
+            Button("Save Retirement Figures…") { desk.save(.retirement, session) }
+        }
+        .disabled(session.client?.token == nil || lock.isLocked)
     }
 }
 

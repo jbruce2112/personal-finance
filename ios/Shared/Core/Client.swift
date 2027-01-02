@@ -129,6 +129,16 @@ struct Client: Sendable {
         return data
     }
 
+    /// Sends one file, the way a form on a web page does.
+    func upload<T: Decodable>(_ path: String, filename: String, _ file: Data) async throws -> T {
+        let mark = "finances-\(UUID().uuidString)"
+        let name = filename.replacingOccurrences(of: "\"", with: "%22").replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
+        let body = Data("--\(mark)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8) + file + Data("\r\n--\(mark)--\r\n".utf8)
+        let (data, response) = try await exchange("POST", path, slow: true, raw: (body, "multipart/form-data; boundary=\(mark)"))
+        guard (200..<300).contains(response.status) else { throw problem(response.status, data) }
+        return try Self.decode(data)
+    }
+
     /// A page, unless the server says the copy with this tag still stands.
     func page(_ path: String, tag: String?) async throws -> PageAnswer {
         let (data, response) = try await exchange("GET", path, tag: tag)
@@ -148,7 +158,7 @@ struct Client: Sendable {
     }
 
     /// Sends a request and gets whatever the server says.
-    private func exchange(_ method: String, _ path: String, body: (any Encodable)? = nil, slow: Bool = false, tag: String? = nil) async throws -> (Data, URLResponse) {
+    private func exchange(_ method: String, _ path: String, body: (any Encodable)? = nil, slow: Bool = false, tag: String? = nil, raw: (data: Data, type: String)? = nil) async throws -> (Data, URLResponse) {
         guard let url = URL(string: "/api\(path)", relativeTo: server) else { throw Problem(message: "That address isn’t valid.") }
         var r = URLRequest(url: url)
         r.httpMethod = method
@@ -159,6 +169,10 @@ struct Client: Sendable {
         if let body {
             r.httpBody = try JSONEncoder().encode(body)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let raw {
+            r.httpBody = raw.data
+            r.setValue(raw.type, forHTTPHeaderField: "Content-Type")
         }
         do { return try await transport(r, slow) } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
