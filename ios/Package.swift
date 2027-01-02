@@ -6,7 +6,7 @@ let package = Package(
     name: "FinanceCore",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "FinanceCore", path: "Finance/Core"),
+        .target(name: "FinanceCore", path: "Shared/Core"),
         .testTarget(name: "FinanceCoreTests", dependencies: ["FinanceCore"], path: "CoreTests"),
     ]
 )

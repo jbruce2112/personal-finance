@@ -3,15 +3,34 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// The device the app is on, for the messages that name it.
+struct Platform: Equatable {
+    let name: String
+    /// How to say it should be on the network the server is on.
+    let onHomeNetwork: String
+    /// Where the app is allowed onto the local network.
+    let localNetwork: String
+
+    static let phone = Platform(name: "phone", onHomeNetwork: "your phone is on your home Wi-Fi", localNetwork: "Settings > Privacy & Security > Local Network")
+    static let mac = Platform(name: "Mac", onHomeNetwork: "your Mac is on your home network", localNetwork: "System Settings > Privacy & Security > Local Network")
+    #if os(macOS)
+    static let current = mac
+    #else
+    static let current = phone
+    #endif
+}
+
 struct Problem: LocalizedError, Equatable {
-    enum Kind { case offline, signedOut, other }
+    /// `noPassword` is a server that nobody has chosen a password for yet.
+    enum Kind { case offline, signedOut, noPassword, other }
     var kind = Kind.other
     let message: String
     var errorDescription: String? { message }
-    /// On the sign-in screen, not reaching the server can also mean the phone hasn't allowed the app onto the network.
-    var signInMessage: String {
-        kind == .offline ? "Can’t reach a server at that address. Check that your phone is on your home Wi-Fi, and that Settings > Privacy & Security > Local Network allows Finances." : message
+    /// On the sign-in screen, not reaching the server can also mean the device hasn't allowed the app onto the network.
+    func signInMessage(on device: Platform) -> String {
+        kind == .offline ? "Can’t reach a server at that address. Check that \(device.onHomeNetwork), and that \(device.localNetwork) allows Finances." : message
     }
+    var signInMessage: String { signInMessage(on: .current) }
 }
 
 /// Turns what someone types into the server's address.
@@ -53,10 +72,10 @@ func isLocal(_ host: String) -> Bool {
 }
 
 /// What to check when the server can't be reached, which depends on where it is.
-func reachHint(_ server: URL) -> String {
+func reachHint(_ server: URL, on device: Platform = .current) -> String {
     let host = server.host?.lowercased() ?? ""
-    if isTailscale(host) { return "Check that Tailscale is connected on this phone and that the server is on." }
-    return isLocal(host) ? "Check that your phone is on your home Wi-Fi and that the server is on." : "Check your internet connection and that the server is on."
+    if isTailscale(host) { return "Check that Tailscale is connected on this \(device.name) and that the server is on." }
+    return isLocal(host) ? "Check that \(device.onHomeNetwork) and that the server is on." : "Check your internet connection and that the server is on."
 }
 
 private func isTailscale(_ host: String) -> Bool {
@@ -175,8 +194,16 @@ struct Client: Sendable {
         guard let info = try? JSONDecoder().decode(SessionInfo.self, from: try await data("GET", "/session")) else {
             throw Problem(message: "Something answered at that address, but it isn’t the finance app.")
         }
-        if info.setup { throw Problem(message: "Choose a password in the web app first, then sign in here.") }
+        if info.setup { throw Problem(kind: .noPassword, message: "Choose a password in the web app first, then sign in here.") }
         let r: SignedIn = try await send("POST", "/login", body: Credentials(password: password))
+        return r.token
+    }
+
+    /// Chooses the first password of a new server, which also signs in.
+    func setUp(password: String) async throws -> String {
+        // The server's rule, said in words a person would use.
+        guard password.count >= Credentials.shortest else { throw Problem(message: "Use at least \(Credentials.shortest) characters.") }
+        let r: SignedIn = try await send("POST", "/setup", body: Credentials(password: password))
         return r.token
     }
 }
@@ -196,8 +223,8 @@ struct Saved: Sendable {
     }
     func write(_ path: String, _ data: Data, tag: String? = nil) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        #if os(iOS)
-        // Left out of iCloud backups.
+        #if os(iOS) || os(macOS)
+        // Left out of backups.
         var dir = folder, v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? dir.setResourceValues(v)

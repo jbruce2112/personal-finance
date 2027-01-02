@@ -1,18 +1,6 @@
 import Charts
 import SwiftUI
 
-extension Period.Part {
-    var color: Color {
-        switch kind {
-        case .added: .c3
-        case .debt: .c2
-        case .market: .c1
-        case .unknown: .secondary
-        case .tracked, nil: Color(.systemGray4)
-        }
-    }
-}
-
 /// One part of a change, as a line with its amount.
 struct PartRow: View {
     let part: Period.Part

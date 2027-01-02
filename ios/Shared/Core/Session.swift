@@ -35,8 +35,17 @@ final class Session {
     }
 
     func signIn(address: String, password: String) async throws {
+        try await enter(address) { try await $0.signIn(password: password) }
+    }
+
+    /// Chooses the password of a server that has none yet, and signs in.
+    func setUp(address: String, password: String) async throws {
+        try await enter(address) { try await $0.setUp(password: password) }
+    }
+
+    private func enter(_ address: String, _ token: (Client) async throws -> String) async throws {
         var c = Client(server: try serverURL(address), transport: transport)
-        let token = try await c.signIn(password: password)
+        let token = try await token(c)
         try tokens.write(token)
         saved.clear()
         ahead.reset()
@@ -123,7 +132,7 @@ final class Loader<T: Decodable> {
     private var asked: String?
     private var missed = false
     /// Said after the error when something else was picked and it can't be shown.
-    var missedNote: String? { missed ? "What you picked isn’t saved on this phone yet." : nil }
+    var missedNote: String? { missed ? "What you picked isn’t saved on this \(Platform.current.name) yet." : nil }
 
     /// What to say about a load, besides showing the figures.
     enum Status: Equatable {

@@ -309,7 +309,11 @@ struct CheckinRequest: Encodable, Equatable {
     var same: [Int]
 }
 struct CheckinResult: Decodable, Equatable { let saved: Int; let before: Int; let net: Int }
-struct Credentials: Encodable { let password: String }
+struct Credentials: Encodable {
+    /// The shortest password the server takes for a new one.
+    static let shortest = 8
+    let password: String
+}
 
 /// Pages to fetch at once, each with the tag of the copy on this phone.
 struct PagesRequest: Encodable {

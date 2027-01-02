@@ -94,9 +94,15 @@ final class RealServerTests: XCTestCase {
         XCTAssertEqual(d.outlook?.next.map { $0.interest + $0.principal }, 190_000)
         XCTAssertNotNil(d.outlook?.payoff)
 
+        // The Mac app reads back through transactions a hundred at a time.
+        d = try await c.send("GET", AccountDetail.path(card.id, range: "all", offset: AccountDetail.transactionsAtOnce))
+        XCTAssertEqual(d.transactions.count, 0)
+        XCTAssertFalse(d.hasOlder(than: AccountDetail.transactionsAtOnce))
+
         let b = try XCTUnwrap(o.accounts.first { $0.name == "Index brokerage" })
         d = try await c.send("GET", "/accounts/\(b.id)")
         XCTAssertEqual(d.positions?.count, 3)
+        XCTAssertEqual(d.ring.total, d.account.cents)
         let h: Holdings = try await c.send("GET", "/holdings")
         XCTAssertEqual(h.total, o.total(.investments))
         XCTAssertEqual(h.byHolding.total, h.total)
