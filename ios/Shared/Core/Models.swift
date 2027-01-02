@@ -184,21 +184,33 @@ struct AccountDetail: Decodable {
         let points: [Point]
         let change: Overview.Change
     }
+    /// The terms of a loan that pays itself down.
+    struct Loan: Codable, Equatable { let rate: Double; let payment: Int; let day: Int }
+    /// The house price index a home's value moves with.
+    struct Follows: Decodable { let code: String; let name: String; let through: String; let error: String? }
+    /// The list of holdings that a newer balance replaced.
+    struct Last: Decodable { let date: String; let rows: [Position] }
     let account: Account
     let chart: History?
     let outlook: Outlook?
+    let loan: Loan?
+    let follows: Follows?
     let positions: [Position]?
+    let lastPositions: Last?
     let balances: [Balance]
     let transactions: [Transaction]
     let transactionCount: Int
 
-    private enum Keys: String, CodingKey { case chart, outlook, positions, balances, transactions, transactionCount }
+    private enum Keys: String, CodingKey { case chart, outlook, loan, follows, positions, lastPositions, balances, transactions, transactionCount }
     init(from decoder: Decoder) throws {
         account = try Account(from: decoder)
         let c = try decoder.container(keyedBy: Keys.self)
         chart = try c.decodeIfPresent(History.self, forKey: .chart)
         outlook = try c.decodeIfPresent(Outlook.self, forKey: .outlook)
+        loan = try c.decodeIfPresent(Loan.self, forKey: .loan)
+        follows = try c.decodeIfPresent(Follows.self, forKey: .follows)
         positions = try c.decodeIfPresent([Position].self, forKey: .positions)
+        lastPositions = try c.decodeIfPresent(Last.self, forKey: .lastPositions)
         balances = try c.decode([Balance].self, forKey: .balances)
         transactions = try c.decode([Transaction].self, forKey: .transactions)
         transactionCount = try c.decode(Int.self, forKey: .transactionCount)

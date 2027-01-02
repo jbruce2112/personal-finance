@@ -23,6 +23,8 @@ struct Rows<Row: Identifiable>: View {
     let columns: [Column<Row>]
     let rows: [Row]
     var onPick: ((Row) -> Void)? = nil
+    /// A cell has a button of its own.
+    var hasButtons = false
     @State private var sort = ColumnSort()
 
     var body: some View {
@@ -47,7 +49,7 @@ struct Rows<Row: Identifiable>: View {
                 if let onPick {
                     Button { onPick(row) } label: { cells }.buttonStyle(.plain)
                 } else {
-                    cells.accessibilityElement(children: .combine)
+                    cells.accessibilityElement(children: hasButtons ? .contain : .combine)
                 }
             }
         }

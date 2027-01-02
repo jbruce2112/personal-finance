@@ -1,8 +1,15 @@
 import SwiftUI
 
+/// What the menus ask of the main window.
+@MainActor @Observable
+final class Desk {
+    var isAddingAccount = false
+}
+
 /// The sidebar, and the page it points at.
 struct MainView: View {
     @Environment(Session.self) private var session
+    @Environment(Desk.self) private var desk
     @AppStorage("page") private var stored = DeskPage.overview.id
     @State private var loader = Loader<Overview>()
 
@@ -18,6 +25,9 @@ struct MainView: View {
                     ToolbarItem { Button("Refresh", systemImage: "arrow.clockwise") { session.refresh() } }
                 }
         }
+        .sheet(isPresented: .init(get: { desk.isAddingAccount }, set: { desk.isAddingAccount = $0 })) { AccountSheet() }
+        // It goes away with the lock, and shouldn't come back by itself.
+        .onDisappear { desk.isAddingAccount = false }
         .task(id: session.version) { await loader.load(Overview.path(range: "1y"), session) }
     }
 
@@ -44,6 +54,8 @@ struct MainView: View {
         }
     }
 
+    private func go(_ p: DeskPage) { stored = p.id }
+
     private func row(_ p: DeskPage) -> some View { Label(p.title, systemImage: p.symbol).tag(p) }
 
     private func title(_ page: DeskPage) -> String {
@@ -53,8 +65,10 @@ struct MainView: View {
 
     @ViewBuilder private func detail(_ page: DeskPage) -> some View {
         switch page {
-        case .overview: OverviewPage { stored = $0.id }
-        case .account(let id): AccountPage(id: id).id(id)
+        case .overview: OverviewPage(go: go)
+        case .account(let id): AccountPage(id: id) { go(.overview) }.id(id)
+        case .checkin: CheckinPage(go: go)
+        case .changes: ChangesPage(go: go)
         default:
             ContentUnavailableView {
                 Label("\(page.title) isn’t in the Mac app yet", systemImage: page.symbol)

@@ -6,6 +6,7 @@ struct FinanceMacApp: App {
     @State private var session: Session
     @State private var lock: Lock
     @State private var sleep: Sleep
+    @State private var desk = Desk()
 
     init() {
         let lock = Lock(defaults: .standard, prompt: Device.unlock, putAwayKeyboard: Device.putAwayKeyboard)
@@ -23,11 +24,12 @@ struct FinanceMacApp: App {
                 .environment(session)
                 .environment(lock)
                 .environment(sleep)
+                .environment(desk)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.refresh() }
         }
         .defaultSize(width: 1150, height: 780)
         .windowResizability(.contentMinSize)
-        .commands { FinanceCommands(session: session) }
+        .commands { FinanceCommands(session: session, lock: lock, desk: desk) }
 
         Settings {
             SettingsView()
@@ -43,6 +45,8 @@ struct FinanceMacApp: App {
 
 struct FinanceCommands: Commands {
     let session: Session
+    let lock: Lock
+    let desk: Desk
     @AppStorage("page") private var page = DeskPage.overview.id
 
     var body: some Commands {
@@ -51,8 +55,14 @@ struct FinanceCommands: Commands {
                 NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: appVersion(Bundle.main.infoDictionary), .version: ""])
             }
         }
-        // There's one window, and nothing to make in it yet.
-        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .newItem) {
+            let isOpen = session.client?.token != nil && !lock.isLocked
+            Group {
+                Button("New Account…") { desk.isAddingAccount = true }.keyboardShortcut("n")
+                Button("Update Balances") { page = DeskPage.checkin.id }.keyboardShortcut("u")
+            }
+            .disabled(!isOpen)
+        }
         CommandGroup(before: .sidebar) {
             ForEach(Array(DeskPage.main.enumerated()), id: \.element) { i, p in
                 Button(p.title) { page = p.id }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))

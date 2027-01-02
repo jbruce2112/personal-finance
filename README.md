@@ -173,7 +173,7 @@ The app talks only to your server. Plain HTTP works for home network and Tailsca
 
 ## Mac app
 
-`ios` also holds a native Mac app, for macOS 27 or later on Apple silicon. It is being built in steps. So far it signs in (or chooses a new server's password), shows Overview and each account, hides amounts, locks with Touch ID and has its settings. The rest is in the web app for now.
+`ios` also holds a native Mac app, for macOS 27 or later on Apple silicon. It is being built in steps. So far it signs in (or chooses a new server's password), shows Overview, adds and changes accounts with their balances, holdings, loan payments and house prices, updates every balance on one page, shows why net worth changed, hides amounts, locks with Touch ID and has its settings. The rest is in the web app for now.
 
 To install it, on the Mac:
 

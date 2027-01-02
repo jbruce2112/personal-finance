@@ -148,10 +148,71 @@ final class RealServerTests: XCTestCase {
         XCTAssertTrue(d.account.closed)
 
         try await loadAhead(c, today: today)
+        try await editAccounts(c, home: home.id, today: now)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
         do { _ = try await Client(server: URL(string: "http://127.0.0.1:9")!).data("GET", "/session"); XCTFail("no server") } catch let p as Problem { XCTAssertEqual(p.kind, .offline) }
+    }
+
+    private func change(_ c: Client, _ x: Change) async throws { _ = try await c.data(x.method, x.path, body: x.body) }
+
+    /// What the Mac app's sheets for accounts send.
+    private func editAccounts(_ c: Client, home: Int, today: Date) async throws {
+        var form = AccountForm(now: today)
+        form.name = "Spare brokerage"; form.kind = "brokerage"; form.balance = "1,000"; form.date = today.addingTimeInterval(-3 * 86_400)
+        let made = try form.request(), id = (try await c.send(made.method, made.path, body: made.body) as NewAccount).id
+        var d: AccountDetail = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.cents, 100_000)
+
+        var list = HoldingsForm(d)
+        list.set(\.symbol, "SPARE", of: list.rows[0].id)
+        list.set(\.quantity, "2", of: list.rows[0].id)
+        list.set(\.price, "300", of: list.rows[0].id)
+        // As if it was saved yesterday, because only a balance dated after the list replaces it.
+        var first = try list.request()
+        guard case .object(var o)? = first.body else { return XCTFail("no list") }
+        o["date"] = .text(Day.iso(today.addingTimeInterval(-86_400)))
+        first = Change(method: first.method, path: first.path, body: .object(o))
+        try await change(c, first)
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.positions?.map(\.symbol), ["SPARE"])
+        // The list can then be brought back.
+        let _: Done = try await c.send("POST", "/accounts/\(id)/balances", body: NewBalance(cents: 70_000, date: Day.iso(today)))
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertNil(d.positions)
+        list = HoldingsForm(d)
+        XCTAssertNotNil(list.note)
+        try await change(c, try list.request())
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.cents, 60_000)
+
+        form = AccountForm(old: d, now: today)
+        form.name = "Closed brokerage"; form.closed = true
+        try await change(c, try form.request())
+        d = try await c.send("GET", "/accounts/\(id)")
+        XCTAssertEqual(d.account.name, "Closed brokerage")
+        XCTAssertTrue(d.account.closed)
+        try await change(c, d.account.delete)
+        do { _ = try await c.data("GET", "/accounts/\(id)"); XCTFail("deleted") } catch let p as Problem { XCTAssertEqual(p.kind, .other) }
+
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertEqual(d.loan, .init(rate: 0.05, payment: 190_000, day: 1))
+        var loan = LoanForm(d)
+        loan.rate = "4.5"; loan.day = 31
+        try await change(c, try loan.request())
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertEqual(d.loan, .init(rate: 0.045, payment: 190_000, day: 31))
+        try await change(c, d.account.stop("loan"))
+        d = try await c.send("GET", "/accounts/\(home)")
+        XCTAssertNil(d.loan)
+
+        // Nothing is downloaded until someone asks for the list.
+        let areas: HouseAreas = try await c.send("GET", "/house-areas")
+        XCTAssertEqual(areas.areas, [])
+        let all: Overview = try await c.send("GET", "/overview?range=all"), house = try XCTUnwrap(all.accounts.first { $0.name == "House" })
+        try await change(c, house.stop("area"))
+        do { try await change(c, HouseAreas.follow("1", house)); XCTFail("no such area") } catch let p as Problem { XCTAssertEqual(p.message, "Choose an area from the list.") }
     }
 
     /// The load-ahead against the real server, through a session of its own.

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// One account to look at. Changing it is in the web app until a later step.
+/// One account: what it holds, how it got there, and the ways to change it.
 struct AccountPage: View {
     let id: Int
+    /// Called after the account is deleted.
+    let gone: () -> Void
     @Environment(Session.self) private var session
     /// Nil until one is picked, which leaves the choice to the server.
     @State private var range: String?
@@ -11,6 +13,21 @@ struct AccountPage: View {
     /// The last choice that could be shown.
     @State private var shown: (range: String?, offset: Int) = (nil, 0)
     @State private var allBalances = false
+    @State private var sheet: Sheet?
+
+    private enum Sheet: Identifiable {
+        case balance(AccountDetail), fix(AccountDetail, AccountDetail.Balance), holdings(AccountDetail), edit(AccountDetail), loan(AccountDetail), area(AccountDetail)
+        var id: String {
+            switch self {
+            case .balance: "balance"
+            case .fix(_, let b): "fix \(b.id)"
+            case .holdings: "holdings"
+            case .edit: "edit"
+            case .loan: "loan"
+            case .area: "area"
+            }
+        }
+    }
 
     var body: some View {
         MacPage<AccountDetail, _>(path: AccountDetail.path(id, range: range, offset: offset), onSettled: { [range, offset] ok in
@@ -19,26 +36,19 @@ struct AccountPage: View {
             let a = d.account
             AccountHead(d: d, range: $range)
             HStack {
-                Text("To change this account or its balances, use the web app for now.").foregroundStyle(.secondary)
-                if let url = session.web(DeskPage.account(id).webPath) { Link("Open in the web app", destination: url) }
+                Button("Update Balance…") { sheet = .balance(d) }.buttonStyle(.borderedProminent)
+                if a.isInvestment { Button("Edit Holdings…") { sheet = .holdings(d) } }
+                Button("Edit Account…") { sheet = .edit(d) }
             }
-            if a.canMarkClosed {
-                Card(title: "Paid off") { Text("You owe nothing here, so the app no longer asks for its balance. You can mark it as closed in the web app.") }
-            }
-            if let next = d.outlook?.next {
-                Card(title: "Next payment") {
-                    AmountRow(amount: Money.exact(next.principal)) { Text(next.principalTitle) }
-                    AmountRow(amount: Money.exact(next.interest)) { Text("Interest") }
-                    if let payoff = d.outlook?.payoff { AmountRow(amount: Day.month(payoff)) { Text("Paid off") } }
-                    Text("This balance goes down by itself each month, as an estimate. When a statement arrives, enter its balance.").font(.callout).foregroundStyle(.secondary)
-                }
-            }
+            if a.canMarkClosed { PaidOffCard(account: a) }
+            if d.showsPayments { PaymentsCard(d: d) { sheet = .loan(d) } }
+            if d.showsHousePrices { HousePricesCard(d: d) { sheet = .area(d) } }
             if d.ring.isWorthDrawing { Card(title: "Breakdown") { RingCard(ring: d.ring).frame(maxWidth: 460).frame(maxWidth: .infinity) } }
             if let ps = d.positions, !ps.isEmpty {
-                section("Holdings") { Rows(columns: holdingColumns(d), rows: ps) }
+                Titled(title: "Holdings") { Rows(columns: holdingColumns(d), rows: ps) }
             }
             if !d.transactions.isEmpty {
-                section(d.transactionsTitle) {
+                Titled(title: d.transactionsTitle) {
                     if let note = d.transactionsNote { Text(note).foregroundStyle(.secondary).padding(.horizontal, 8) }
                     Rows(columns: Self.transactionColumns, rows: d.transactions)
                     if d.transactionCount > AccountDetail.transactionsAtOnce {
@@ -51,18 +61,21 @@ struct AccountPage: View {
                 }
             }
             if !d.balances.isEmpty {
-                section(d.balancesTitle) {
-                    Rows(columns: balanceColumns(a), rows: d.balances(all: allBalances))
+                Titled(title: d.enteredTitle) {
+                    Rows(columns: balanceColumns(d), rows: d.balances(all: allBalances), hasButtons: true)
                     if d.hasMoreBalances { Button(d.balancesButton(all: allBalances)) { allBalances.toggle() } }
                 }
             }
         }
-    }
-
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline).padding(.horizontal, 8)
-            content()
+        .sheet(item: $sheet) { s in
+            switch s {
+            case .balance(let d): BalanceSheet(d)
+            case .fix(let d, let b): BalanceSheet(d, old: b)
+            case .holdings(let d): HoldingsSheet(d)
+            case .edit(let d): AccountSheet(old: d, deleted: gone)
+            case .loan(let d): LoanSheet(d)
+            case .area(let d): AreaSheet(d)
+            }
         }
     }
 
@@ -94,11 +107,79 @@ struct AccountPage: View {
         ]
     }
 
-    private func balanceColumns(_ a: Account) -> [Column<AccountDetail.Balance>] {
-        [
+    private func balanceColumns(_ d: AccountDetail) -> [Column<AccountDetail.Balance>] {
+        let a = d.account
+        return [
             Column<AccountDetail.Balance>("Date", key: { .text($0.date) }) { Text(Day.label($0.date)) },
             Column<AccountDetail.Balance>(a.isDebt ? "Owed" : "Balance", width: 160, isNumber: true, key: { .number(Double(a.asShown($0.cents))) }) { Text(Money.exact(a.asShown($0.cents))).monospacedDigit() },
+            Column<AccountDetail.Balance>("", width: 130, isNumber: true, key: { .text($0.date) }) { b in
+                HStack(spacing: 12) {
+                    Button("Edit") { sheet = .fix(d, b) }.accessibilityLabel("Edit the balance of \(Day.label(b.date))")
+                    ConfirmButton(title: "Delete", question: "Delete this balance?", sure: b.deleteTitle) { try await session.save(Change(method: "DELETE", path: b.path)) }
+                }
+                .buttonStyle(.link)
+            },
         ]
+    }
+}
+
+private struct PaidOffCard: View {
+    let account: Account
+    @Environment(Session.self) private var session
+    var body: some View {
+        Card(title: "Paid off") {
+            Text("You owe nothing here, so the app no longer asks for its balance. Mark it as closed to take it off your list of debts. Its history stays in your charts, and you can reopen it with Edit Account.")
+            ConfirmButton(title: "Mark as Closed", question: "Mark \(account.name) as closed?", sure: "Mark as Closed", isDestructive: false) { try await session.save(account.close) }
+        }
+    }
+}
+
+private struct PaymentsCard: View {
+    let d: AccountDetail
+    let set: () -> Void
+    @Environment(Session.self) private var session
+    var body: some View {
+        Card(title: "Monthly payments") {
+            if let note = d.paymentsNote {
+                Text(note)
+                if let next = d.outlook?.next {
+                    AmountRow(amount: Money.exact(next.principal)) { Text(next.principalTitle) }
+                    AmountRow(amount: Money.exact(next.interest)) { Text("Interest") }
+                    if let payoff = d.outlook?.payoff { AmountRow(amount: Day.month(payoff)) { Text("Paid off") } }
+                }
+                if d.neverPaysOff { Banner(symbol: "exclamationmark.triangle.fill") { Text("The payment doesn’t cover the interest, so this loan isn’t going down. Check the rate and the payment.") } }
+                Text("It’s an estimate. When a statement arrives, enter its balance and the payments carry on from there.").foregroundStyle(.secondary)
+                HStack {
+                    Button("Change Rate or Payment…", action: set)
+                    ConfirmButton(title: "Stop…", question: "Go back to the balance you entered?", sure: "Stop Monthly Payments") { try await session.save(d.account.stop("loan")) }
+                }
+            } else {
+                Text("Let this balance go down by itself each month, from the rate and payment. You can still enter the real balance at any time.")
+                Button("Set Up Monthly Payments…", action: set)
+            }
+        }
+    }
+}
+
+private struct HousePricesCard: View {
+    let d: AccountDetail
+    let choose: () -> Void
+    @Environment(Session.self) private var session
+    var body: some View {
+        Card(title: "House prices") {
+            if let note = d.followsNote {
+                Text(note)
+                Text("It follows the area, not your house. After an appraisal, enter its value as the balance and the index carries on from there.").foregroundStyle(.secondary)
+                if let problem = d.followsProblem { Banner(symbol: "exclamationmark.triangle.fill") { Text(problem) } }
+                HStack {
+                    Button("Change Area…", action: choose)
+                    ConfirmButton(title: "Stop Following…", question: "Go back to the value you entered?", sure: "Stop Following") { try await session.save(d.account.stop("area")) }
+                }
+            } else {
+                Text("Let this value go up and down with house prices in your metro area. You can still enter your own value at any time.")
+                Button("Follow House Prices…", action: choose)
+            }
+        }
     }
 }
 

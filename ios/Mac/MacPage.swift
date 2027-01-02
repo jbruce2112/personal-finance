@@ -5,6 +5,8 @@ struct MacPage<T: Decodable, Content: View>: View {
     let path: String
     /// For a page with a choice of what to load: true when what's shown is what was chosen, false when the choice should go back.
     var onSettled: ((Bool) -> Void)? = nil
+    /// For a page that needs what it shows outside its content, such as in a bar below it.
+    var onLoad: ((T) -> Void)? = nil
     @ViewBuilder let content: (T) -> Content
     @Environment(Session.self) private var session
     @State private var loader = Loader<T>()
@@ -41,7 +43,10 @@ struct MacPage<T: Decodable, Content: View>: View {
             case .fine, .behind: EmptyView()
             }
         }
-        .task(id: Key(path: path, version: session.version)) { await loader.load(path, session) { onSettled?($0) } }
+        .task(id: Key(path: path, version: session.version)) {
+            await loader.load(path, session) { onSettled?($0) }
+            if let v = loader.value { onLoad?(v) }
+        }
     }
 }
 
@@ -57,6 +62,18 @@ struct Banner<Content: View>: View {
         }
         .padding(12)
         .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// A title over a table.
+struct Titled<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline).padding(.horizontal, 8)
+            content
+        }
     }
 }
 

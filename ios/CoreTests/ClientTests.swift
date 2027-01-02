@@ -86,8 +86,8 @@ final class ClientTests: XCTestCase {
 
     func testNoConnection() async {
         let hints = [
-            "http://192.168.1.20:8080": "Check that your phone is on your home Wi-Fi and that the server is on.",
-            "http://100.101.2.3:8080": "Check that Tailscale is connected on this phone and that the server is on.",
+            "http://192.168.1.20:8080": "Check that \(Platform.current.onHomeNetwork) and that the server is on.",
+            "http://100.101.2.3:8080": "Check that Tailscale is connected on this \(Platform.current.name) and that the server is on.",
             "https://money.example.com": "Check your internet connection and that the server is on.",
         ]
         for (address, hint) in hints {
@@ -101,7 +101,7 @@ final class ClientTests: XCTestCase {
         var p = await problem { try await client(server).data("POST", "/prices/refresh", slow: true) }
         XCTAssertEqual(p, Problem(kind: .offline, message: "Your server is taking a long time to answer. It may still finish, so look again in a few minutes."))
         p = await problem { try await client(server).data("GET", "/x") }
-        XCTAssertEqual(p, Problem(kind: .offline, message: "Can’t reach your server. Check that your phone is on your home Wi-Fi and that the server is on."))
+        XCTAssertEqual(p, Problem(kind: .offline, message: "Can’t reach your server. Check that \(Platform.current.onHomeNetwork) and that the server is on."))
     }
 
     func testRedirectsAreNotFollowed() {

@@ -4,6 +4,7 @@ struct OverviewPage: View {
     /// Goes to another page.
     let go: (DeskPage) -> Void
     @Environment(Session.self) private var session
+    @Environment(Desk.self) private var desk
     @AppStorage("range") private var range = "1y"
     /// The last range that could be shown.
     @State private var shownRange: String?
@@ -23,9 +24,10 @@ struct OverviewPage: View {
                 ContentUnavailableView {
                     Label("See your net worth", systemImage: "chart.line.uptrend.xyaxis")
                 } description: {
-                    Text("Import a file or add an account in the web app, and it will show up here.")
+                    Text("Import a file from your bank or brokerage, or add an account and type its balance.")
                 } actions: {
-                    if let url = session.web("/") { Link("Open the web app", destination: url) }
+                    Button("Import a File") { go(.importFiles) }.buttonStyle(.borderedProminent)
+                    Button("Add an Account…") { desk.isAddingAccount = true }
                 }
             } else {
                 if let nudge = o.dueNudge {
@@ -179,10 +181,12 @@ private struct GoalCard: View {
 private struct Accounts: View {
     let o: Overview
     let open: (Account) -> Void
+    @Environment(Desk.self) private var desk
     @State private var showClosed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack { Text("Accounts").font(.title3.weight(.semibold)).padding(.horizontal, 8); Spacer(); Button("Add Account…") { desk.isAddingAccount = true } }
             ForEach(AccountGroup.allCases) { g in
                 let list = o.accounts(in: g)
                 if !list.isEmpty {

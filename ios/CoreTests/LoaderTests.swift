@@ -14,7 +14,7 @@ private func figure(_ n: Int) -> Data { Data("{\"n\":\(n)}".utf8) }
         return (server, p.session, p.saved)
     }
     private func offline(_ server: FakeServer) { server.answer = { _ in throw URLError(.notConnectedToInternet) } }
-    private let unreachable = "Can’t reach your server. Check that your phone is on your home Wi-Fi and that the server is on."
+    private let unreachable = "Can’t reach your server. Check that \(Platform.current.onHomeNetwork) and that the server is on."
 
     func testFirstLoad() async {
         let (server, session, saved) = signedIn()
@@ -86,7 +86,7 @@ private func figure(_ n: Int) -> Data { Data("{\"n\":\(n)}".utf8) }
         XCTAssertEqual(loader.savedAt, try XCTUnwrap(saved.read("/b")?.at))
     }
 
-    private let missedNote = "What you picked isn’t saved on this phone yet."
+    private let missedNote = "What you picked isn’t saved on this \(Platform.current.name) yet."
 
     /// What the screen would be told, in order.
     private func load(_ path: String, _ session: Session) async -> [Bool] {

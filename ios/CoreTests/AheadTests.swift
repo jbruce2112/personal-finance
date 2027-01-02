@@ -453,7 +453,7 @@ private final class Pages: @unchecked Sendable {
             told = []
             await loader.load(choice, session, settled: settle)
             XCTAssertEqual(told, [true])
-            XCTAssertEqual(loader.missedNote, "What you picked isn’t saved on this phone yet.")
+            XCTAssertEqual(loader.missedNote, "What you picked isn’t saved on this \(Platform.current.name) yet.")
         }
     }
 }
