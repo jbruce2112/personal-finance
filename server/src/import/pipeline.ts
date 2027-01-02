@@ -463,8 +463,8 @@ export function undoImport(db: Db, id: number) {
     }
     db.prepare('DELETE FROM import_shared WHERE import_id = ?').run(id);
     for (const t of ['transactions', 'balances', 'position_sets', 'prices', 'account_links', 'import_signs']) db.prepare(`DELETE FROM ${t} WHERE import_id = ?`).run(id);
-    // Remove accounts this import created, unless something else has been added to them since.
-    db.prepare(`DELETE FROM accounts WHERE import_id = ?
+    // Remove accounts this import created, unless something else has been added to them or set up on them since.
+    db.prepare(`DELETE FROM accounts WHERE import_id = ? AND loan IS NULL AND area IS NULL
       AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.account_id = accounts.id)
       AND NOT EXISTS (SELECT 1 FROM balances b WHERE b.account_id = accounts.id)
       AND NOT EXISTS (SELECT 1 FROM position_sets s WHERE s.account_id = accounts.id)`).run(id);

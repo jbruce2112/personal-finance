@@ -12,7 +12,7 @@ import type { Backups } from './backups.js';
 import { cashRoutes } from './cash.js';
 import { changeRoutes, latestChange } from './changes.js';
 import { checkinRoutes, isDue, isPaidOff } from './checkin.js';
-import { pruneFollow } from './follow.js';
+import { pruneFollow, type Follow } from './follow.js';
 import { getSetting, isDebt, isInvestment, KINDS, prunePlans, securityKey, setSetting, type Db, type Kind } from './db.js';
 import { followed, houseRoutes, houseStatus, type HouseSource } from './house.js';
 import { body, HttpError } from './http.js';
@@ -196,12 +196,36 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
     // How a file's signs were read depended on the type, so work it out afresh next time.
     db.prepare('DELETE FROM import_signs WHERE account_id = ?').run(id);
   };
+  /**
+   * A ticker is a coin in a crypto account and a stock anywhere else, so holdings change name with the type.
+   * What was typed or imported about them goes along, and stays under the old name too, for other accounts.
+   */
+  const rename = (account: number, kind: Kind) => {
+    const mine = 'set_id IN (SELECT id FROM position_sets WHERE account_id = ?)';
+    const held = db.prepare(`SELECT DISTINCT key, symbol, name FROM positions WHERE ${mine}`).all(account) as { key: string; symbol: string; name: string }[];
+    const moved = new Map<string, string>();
+    for (const p of held) {
+      const key = securityKey(p.symbol, p.name, kind);
+      if (key === p.key) continue;
+      db.prepare(`UPDATE positions SET key = ? WHERE key = ? AND symbol = ? AND name = ? AND ${mine}`).run(key, p.key, p.symbol, p.name, account);
+      moved.set(p.key, key);
+    }
+    for (const [from, to] of moved) {
+      // Looked-up prices are left behind: they were for the other thing.
+      db.prepare(`INSERT INTO prices (key, date, price, source, import_id) SELECT ?, date, price, source, import_id FROM prices p
+        WHERE key = ? AND source IN ('manual', 'import') AND NOT EXISTS (SELECT 1 FROM prices n WHERE n.key = ? AND n.date = p.date) ORDER BY id`).run(to, from, to);
+      db.prepare('INSERT OR IGNORE INTO securities SELECT ?, quote_symbol, proxy_symbol, proxy_nav, proxy_date FROM securities WHERE key = ?').run(to, from);
+    }
+    const cash = getSetting<{ follow?: Follow } | null>(db, 'cash', null), fund = cash?.follow?.fund;
+    if (fund?.accountId === account && fund.key && moved.has(fund.key)) setSetting(db, 'cash', { ...cash, follow: { ...cash!.follow, fund: { ...fund, key: moved.get(fund.key) } } });
+  };
   app.patch('/api/accounts/:id', body({ name: { type: 'string', minLength: 1, maxLength: 100 }, institution: { type: 'string', maxLength: 100 }, kind, closed: { type: 'boolean' } }), async (req) => {
     const a = need((req.params as any).id), b = req.body as any;
     if (b.name !== undefined) b.name = nameOf(b.name);
     db.transaction(() => {
       for (const k of ['name', 'institution', 'kind', 'closed']) if (b[k] !== undefined) db.prepare(`UPDATE accounts SET ${k} = ? WHERE id = ?`).run(typeof b[k] === 'boolean' ? +b[k] : b[k], a.id);
       if (b.kind && isDebt(b.kind) !== isDebt(a.kind)) turnAround(a.id, isDebt(b.kind));
+      if (b.kind && (b.kind === 'crypto') !== (a.kind === 'crypto')) rename(a.id, b.kind);
     })();
     return { ok: true };
   });
