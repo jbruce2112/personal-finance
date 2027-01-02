@@ -1,6 +1,7 @@
 import Foundation
 
-enum Money {
+/// Amounts as they are, even while they're hidden elsewhere. The cash plan uses these.
+enum PlanMoney {
     private static func format(_ v: Double, _ digits: Int, max: Int? = nil) -> String {
         let s = abs(v).formatted(.number.precision(.fractionLength(digits...(max ?? digits))).rounded(rule: .toNearestOrAwayFromZero).locale(Locale(identifier: "en_US")))
         // Rounding can leave nothing, and "−$0" would look wrong.
@@ -20,6 +21,22 @@ enum Money {
         }
         return format(cents / 100, 0)
     }
+    static func quantity(_ x: Double) -> String { x.formatted(.number.precision(.fractionLength(0...8)).locale(Locale(identifier: "en_US"))) }
+}
+
+/// Amounts for the screens that can hide them.
+enum Money {
+    /// Dots for the digits while hidden. The sign stays, and so does the dash for no figure.
+    private static func masked(_ s: String) -> String {
+        guard Privacy.shared.isHidden, s != "–" else { return s }
+        return (s.hasPrefix("−") ? "−" : s.hasPrefix("+") ? "+" : "") + "$•••"
+    }
+    static func whole(_ cents: Int?) -> String { masked(PlanMoney.whole(cents)) }
+    static func exact(_ cents: Int?) -> String { masked(PlanMoney.exact(cents)) }
+    static func signed(_ cents: Int) -> String { masked(PlanMoney.signed(cents)) }
+    static func price(_ dollars: Double?) -> String { masked(PlanMoney.price(dollars)) }
+    /// For a chart's axis, which is left blank while hidden.
+    static func compact(_ cents: Double) -> String { Privacy.shared.isHidden ? "" : PlanMoney.compact(cents) }
     /// The way someone would type it.
     static func typed(_ cents: Int) -> String { String(format: "%.2f", Double(cents) / 100) }
     /// Puts a minus in front or takes it away, because the number pad has no key for it.
@@ -39,7 +56,8 @@ enum Money {
 
 func percent(_ x: Double, digits: Int = 1) -> String { String(format: "%.\(digits)f%%", x * 100).replacingOccurrences(of: "-", with: "−") }
 
-func quantity(_ x: Double) -> String { x.formatted(.number.precision(.fractionLength(0...8)).locale(Locale(identifier: "en_US"))) }
+/// A count of shares.
+func quantity(_ x: Double) -> String { Privacy.shared.isHidden ? "•••" : PlanMoney.quantity(x) }
 
 /// The server's dates are plain days such as 2026-12-30. Noon keeps them on that day in any time zone.
 enum Day {
