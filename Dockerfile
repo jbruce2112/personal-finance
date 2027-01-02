@@ -7,6 +7,7 @@ COPY server/package.json server/
 COPY web/package.json web/
 RUN npm ci
 COPY . .
+ARG COMMIT
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
@@ -17,6 +18,8 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/server/package.json server/
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
+ARG COMMIT
+ENV COMMIT=$COMMIT
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(Lock.self) private var lock
     @State private var leaving = false
     @State private var colorError: String?
+    @State private var serverVersion: String?
 
     var body: some View {
         let chosen = Look.shared.color
@@ -37,9 +38,13 @@ struct SettingsView: View {
                 Button("Sign out", role: .destructive) { leaving = true }
                     .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) { Button("Sign out and clear", role: .destructive) { Task { await session.signOut() } } } message: { Text("This also removes the figures saved on this phone. Nothing on your server changes.") }
             }
-            Section { LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–") } footer: { Text("Imports, retirement figures and account details are in the web app.") }
+            Section {
+                LabeledContent("This app", value: appVersion(Bundle.main.infoDictionary))
+                if let serverVersion { LabeledContent("Server", value: serverVersion) }
+            } header: { Text("Version") } footer: { Text("Imports, retirement figures and account details are in the web app.") }
         }
         .navigationTitle("Settings")
+        .task { serverVersion = await ServerVersion.load(session) }
     }
 
     private func pick(_ c: AppColor) {

@@ -24,6 +24,7 @@ import { planRoutes } from './plans.js';
 import { retirementGoal, retirementRoutes } from './retirement.js';
 import { refreshPrices, quoteSymbol, yahoo, type QuoteSource, type RefreshResult, type Security } from './prices.js';
 import { Valuer, type PositionRow } from './valuation.js';
+import { version } from './version.js';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const SESSION_DAYS = 90;
@@ -393,7 +394,7 @@ export function buildApp({ db, backups, webDir, quotes = yahoo, houses, logger =
   app.decorate('refreshIfEnabled', async () => { if (getSetting(db, 'quotes', false)) await refresh(); });
 
   // ---- Settings ----
-  app.get('/api/settings', async () => ({ quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), color: getSetting(db, 'color', 'blue'), lastBackup: getSetting(db, 'lastBackup', null), plans: (db.prepare('SELECT count(*) n FROM scenarios').get() as { n: number }).n }));
+  app.get('/api/settings', async () => ({ version, quotes: getSetting(db, 'quotes', false), birthYear: getSetting(db, 'birthYear', null), color: getSetting(db, 'color', 'blue'), lastBackup: getSetting(db, 'lastBackup', null), plans: (db.prepare('SELECT count(*) n FROM scenarios').get() as { n: number }).n }));
   app.put('/api/settings', body({
     quotes: { type: 'boolean' },
     birthYear: { type: ['integer', 'null'], minimum: 1900, maximum: 2100 },

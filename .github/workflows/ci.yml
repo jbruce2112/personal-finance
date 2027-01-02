@@ -50,7 +50,8 @@ jobs:
     concurrency: image-${{ github.ref }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up -d --build --wait --wait-timeout 60
+      - run: docker compose build --build-arg COMMIT="$GITHUB_SHA"
+      - run: docker compose up -d --wait --wait-timeout 60
       - run: curl -fsS http://localhost:8080/ | grep -q '<title>Finances</title>'
       - if: failure()
         run: docker compose logs

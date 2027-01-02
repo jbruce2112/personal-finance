@@ -148,6 +148,15 @@ It's a projection of one fund you name, so it isn't tied to an account and doesn
 - **Deleting a project** removes its event from the cash plan. Savings targets keep its last name and cost.
 - **Files.** A cash plan file holds the projects and their lines.
 
+## Versions
+
+**Settings** shows the version, in the web app and in the iPhone app, which also shows the server's. The two are updated separately, so they can differ. The letters and digits after it, such as `1.0 (abc1234)`, are the commit it was built from. They're missing from a build that wasn't given one:
+
+- **Server:** `docker compose build --build-arg COMMIT=$(git rev-parse HEAD)`. CI's images have it.
+- **iPhone app:** `xcodebuild ... GIT_COMMIT=$(git rev-parse HEAD)`.
+
+For a new version, change `version` in `package.json` and both `MARKETING_VERSION` lines in the Xcode project, run `npm install`, and tag the commit.
+
 ## iPhone app
 
 `ios` holds a native app for iOS 27 or later. It shows net worth and why it changed, accounts, holdings, the cash plan and retirement, and can update balances and prices. Imports, retirement figures and account details stay in the web app.

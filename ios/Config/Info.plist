@@ -8,6 +8,9 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<!-- Settings shows it beside the version. Given to xcodebuild as GIT_COMMIT=..., and empty without. -->
+	<key>GitCommit</key>
+	<string>$(GIT_COMMIT)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
