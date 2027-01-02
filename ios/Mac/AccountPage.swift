@@ -115,7 +115,7 @@ struct AccountPage: View {
             Column<AccountDetail.Balance>("", width: 130, isNumber: true, key: { .text($0.date) }) { b in
                 HStack(spacing: 12) {
                     Button("Edit") { sheet = .fix(d, b) }.accessibilityLabel("Edit the balance of \(Day.label(b.date))")
-                    ConfirmButton(title: "Delete", question: "Delete this balance?", sure: b.deleteTitle) { try await session.save(Change(method: "DELETE", path: b.path)) }
+                    ConfirmButton(title: "Delete", question: "Delete this balance?", sure: b.deleteTitle) { try await session.save(Change(method: "DELETE", path: b.path)) }.accessibilityLabel("Delete the balance of \(Day.label(b.date))")
                 }
                 .buttonStyle(.link)
             },

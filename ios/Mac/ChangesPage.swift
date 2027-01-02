@@ -7,6 +7,7 @@ struct ChangesPage: View {
     /// The last choice that could be shown.
     @State private var shownPaging = ChangesPaging()
     @State private var asTable = false
+    @State private var showHow = false
 
     var body: some View {
         MacPage<Changes, _>(path: paging.path, onSettled: { [paging] ok in
@@ -33,14 +34,14 @@ struct ChangesPage: View {
                 }
                 if p.parts.isEmpty { Text("Nothing changed. No balances or prices were entered.").foregroundStyle(.secondary) }
                 ForEach(p.parts) { PartCard(part: $0, from: p.from, go: go).id(p.id + $0.id) }
-                DisclosureGroup("How this is worked out") {
+                Fold(title: "How this is worked out", isOpen: $showHow) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("A change counts on the day it was entered. If you update an account in March after two months, all of it counts in March.")
                         Text("Shares you add count as money added, at that day’s price. That includes reinvested dividends and what an employer puts in, because a list of holdings doesn’t say where shares came from.")
                         Text("Interest and fees in a bank account count as money added or spent.")
                         Text("Moving money between your accounts cancels out once both are updated.")
                     }
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 ContentUnavailableView("There are no balances yet", systemImage: "chart.bar", description: Text("Add an account on the overview first."))

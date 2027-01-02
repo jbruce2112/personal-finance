@@ -65,6 +65,27 @@ struct Banner<Content: View>: View {
     }
 }
 
+/// A heading that opens what's under it. A DisclosureGroup opens only from its small arrow on the Mac.
+struct Fold<Content: View>: View {
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(isOpen ? 90 : 0)).accessibilityHidden(true)
+                    Text(title)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "open" : "closed")
+            if isOpen { content }
+        }
+    }
+}
+
 /// A title over a table.
 struct Titled<Content: View>: View {
     let title: String

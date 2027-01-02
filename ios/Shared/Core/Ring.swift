@@ -77,13 +77,16 @@ extension Holdings {
 extension Holdings.Quotes {
     /// When prices were last fetched, and what got none. `time` words the moment in the phone's time zone.
     func note(time: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }) -> String? {
-        guard enabled, let last else { return nil }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let updated = "Updated \(f.date(from: last.at).map(time) ?? Day.label(last.at))."
+        guard let last, let updated = updatedNote(time: time) else { return nil }
         // A key starts with two characters that say what kind it is, such as T: for a ticker.
         guard !last.failed.isEmpty else { return updated }
         return "\(updated) No new price for \(last.failed.map { String($0.key.dropFirst(2)) }.joined(separator: ", "))."
+    }
+    func updatedNote(time: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }) -> String? {
+        guard enabled, let last else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return "Updated \(f.date(from: last.at).map(time) ?? Day.label(last.at))."
     }
 }
 

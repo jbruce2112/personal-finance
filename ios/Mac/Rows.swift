@@ -59,7 +59,9 @@ struct Rows<Row: Identifiable>: View {
         HStack(spacing: 12) {
             ForEach(columns.indices, id: \.self) { i in
                 let c = columns[i], side: Alignment = c.isNumber ? .trailing : .leading
-                if let width = c.width { cell(c).frame(width: width, alignment: side) } else { cell(c).frame(maxWidth: .infinity, alignment: side) }
+                // An empty cell still takes its place.
+                let held = ZStack(alignment: side) { Color.clear.frame(height: 0); cell(c) }
+                if let width = c.width { held.frame(width: width, alignment: side) } else { held.frame(maxWidth: .infinity, alignment: side) }
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)

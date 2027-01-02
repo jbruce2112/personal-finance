@@ -220,7 +220,11 @@ struct AccountDetail: Decodable {
 }
 
 struct Holdings: Decodable {
-    struct Owner: Decodable { let id: Int; let name: String }
+    struct Owner: Decodable { let id: Int; let name: String; let quantity: Double? }
+    /// A price worked out from how an index has moved since a day its price was known.
+    struct Proxy: Decodable, Equatable { let symbol: String; let nav: Double; let date: String }
+    /// An open account that one more holding can go in.
+    struct Choice: Decodable, Identifiable, Equatable { let id: Int; let name: String }
     struct Place: Decodable, Identifiable {
         let id: Int
         let name: String
@@ -248,6 +252,8 @@ struct Holdings: Decodable {
         let price: Double?
         let priceDate: String?
         let accounts: [Owner]
+        let quoteSymbol: String?
+        let proxy: Proxy?
         var id: String { key }
         var gain: Int? { costKnown && costCents > 0 ? cents - costCents : nil }
     }
@@ -258,6 +264,7 @@ struct Holdings: Decodable {
     let unlistedCents: Int
     /// Every investment account with a balance, largest first. An older server leaves it out.
     let accounts: [Place]?
+    let addTo: [Choice]?
     let quotes: Quotes
     var total: Int { holdings.reduce(unlistedCents) { $0 + $1.cents } }
 }

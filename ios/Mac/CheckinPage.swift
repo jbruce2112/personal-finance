@@ -38,7 +38,7 @@ struct CheckinPage: View {
                 groups(due)
             } else if let empty = c.emptyNote(saved: result != nil) { Text(empty).foregroundStyle(.secondary) }
             if !rest.isEmpty {
-                DisclosureGroup(Checkin.restTitle(rest.count), isExpanded: $showRest) { VStack(alignment: .leading, spacing: 20) { groups(rest) }.padding(.top, 8) }
+                Fold(title: Checkin.restTitle(rest.count), isOpen: $showRest) { VStack(alignment: .leading, spacing: 20) { groups(rest) } }
             }
         }
         .disabled(busy)
@@ -109,7 +109,8 @@ struct CheckinPage: View {
                                 .hiddenFigure(draft.typed[i.id] ?? "", isFocused: focused == i.id)
                         }
                         .frame(width: 150)
-                        note(i).frame(maxWidth: .infinity, alignment: .trailing)
+                        Spacer(minLength: 0)
+                        note(i)
                     }
                 }
             }

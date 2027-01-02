@@ -149,6 +149,7 @@ final class RealServerTests: XCTestCase {
 
         try await loadAhead(c, today: today)
         try await editAccounts(c, home: home.id, today: now)
+        try await editHoldings(c)
 
         _ = try await c.data("POST", "/logout")
         do { _ = try await c.data("GET", "/overview"); XCTFail("signed out") } catch let p as Problem { XCTAssertEqual(p.kind, .signedOut) }
@@ -213,6 +214,41 @@ final class RealServerTests: XCTestCase {
         let all: Overview = try await c.send("GET", "/overview?range=all"), house = try XCTUnwrap(all.accounts.first { $0.name == "House" })
         try await change(c, house.stop("area"))
         do { try await change(c, HouseAreas.follow("1", house)); XCTFail("no such area") } catch let p as Problem { XCTAssertEqual(p.message, "Choose an area from the list.") }
+    }
+
+    /// What the sheets on the Mac app's investments page send. Prices aren't refreshed, because that asks the internet.
+    private func editHoldings(_ c: Client) async throws {
+        func made() async throws -> Holdings.Holding? { (try await c.send("GET", "/holdings") as Holdings).holdings.first { $0.symbol == "MADEUP" } }
+        let all: Holdings = try await c.send("GET", "/holdings"), place = try XCTUnwrap(all.addTo?.first)
+        var new = NewHoldingForm(account: place.id)
+        new.symbol = "MADEUP"; new.quantity = "3"; new.price = "10"
+        try await change(c, try new.request())
+        var h = try await made()
+        XCTAssertEqual(h?.spots, [.init(id: place.id, name: place.name, quantity: 3)])
+        XCTAssertEqual(h?.cents, 3_000)
+
+        var price = PriceForm(try XCTUnwrap(h))
+        price.mode = .index; price.symbol = "VTI"; price.price = "10"
+        try await change(c, try price.request())
+        h = try await made()
+        XCTAssertEqual(h?.proxy, .init(symbol: "VTI", nav: 10, date: Day.iso(price.date)))
+        price.mode = .hand; price.price = "12"
+        try await change(c, try price.request())
+        h = try await made()
+        XCTAssertNil(h?.proxy)
+        XCTAssertEqual(h?.cents, 3_600)
+        XCTAssertEqual(h?.priceNote, "price entered by hand")
+
+        var amounts = AmountsForm(try XCTUnwrap(h))
+        amounts.rows[0].text = "5"
+        try await change(c, try XCTUnwrap(try amounts.request()))
+        h = try await made()
+        XCTAssertEqual(h?.cents, 6_000)
+        amounts = AmountsForm(try XCTUnwrap(h))
+        amounts.rows[0].text = "0"
+        try await change(c, try XCTUnwrap(try amounts.request()))
+        h = try await made()
+        XCTAssertNil(h)
     }
 
     /// The load-ahead against the real server, through a session of its own.

@@ -84,19 +84,19 @@ struct HoldingsSheet: View {
             Section {
                 Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
-                        Text("Ticker").frame(width: 90, alignment: .leading)
+                        Text("Ticker").frame(maxWidth: .infinity, alignment: .leading)
                         Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Quantity").frame(width: 120, alignment: .leading)
-                        Text("Price").frame(width: 120, alignment: .leading)
+                        Text("Quantity").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Price").frame(maxWidth: .infinity, alignment: .leading)
                         Color.clear.frame(width: 20, height: 1)
                     }
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(Array(form.rows.enumerated()), id: \.element.id) { i, r in
                         GridRow {
-                            box("Ticker, row \(i + 1)", \.symbol, r)
+                            box("Ticker, row \(i + 1)", \.symbol, r).frame(width: 90)
                             box("Name, row \(i + 1)", \.name, r)
-                            AmountField(label: "Quantity, row \(i + 1)", text: text(\.quantity, r), showsLabel: false, unit: "")
-                            AmountField(label: "Price, row \(i + 1)", text: text(\.price, r), prompt: r.priceHint, showsLabel: false, unit: "")
+                            AmountField(label: "Quantity, row \(i + 1)", text: text(\.quantity, r), showsLabel: false, unit: "").frame(width: 120)
+                            AmountField(label: "Price, row \(i + 1)", text: text(\.price, r), prompt: r.priceHint, showsLabel: false, unit: "").frame(width: 120)
                             Button("Remove row \(i + 1)", systemImage: "minus.circle") { form.remove(r.id) }
                                 .labelStyle(.iconOnly).buttonStyle(.borderless).opacity(i == form.rows.count - 1 ? 0 : 1).disabled(i == form.rows.count - 1)
                         }
